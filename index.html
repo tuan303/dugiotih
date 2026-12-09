@@ -847,7 +847,7 @@ html[data-tab="lookup"] #fSubject,html[data-tab="lookup"] #fGrade,html[data-tab=
  *  • Xem trước cục bộ: http://localhost:<cổng>/index.html?local&as=<bí danh> → đọc ./dev-data-v2.json (npm run dry-run),
  *    bỏ qua đăng nhập; <bí danh> là khóa trong dev-data-v2.json.users (admin, bgh_tih, to_thcs, gv_tih…).
  */
-import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, hash53, slug } from './lib/shared.js?v=20261209c'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
+import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, lessonKey, hash53, slug } from './lib/shared.js?v=20261209d'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
 
 /* ======================= CẤU HÌNH ======================= */
 // Cấu hình web của Firebase – công khai theo thiết kế (không phải bí mật; quyền truy cập do security rules quyết định).
@@ -970,7 +970,7 @@ const S = {
   email: '', gateMsg: null, syncing: false, liveErr: '', listenAt: 0,
   tab: ls.get('hms.tab') || 'overview',
   f: { period: 'year', from: null, to: null, group: '', subject: '', grade: '', obs: '', q: '' },
-  tSort: { k: 'n', d: -1 }, oSort: { k: 'n', d: -1 }, lk: { pid: '', q: '', sort: { k: 'name', d: 1 } }, logPage: 0, critSort: 'code', lastW: 0,
+  tSort: { k: 'nl', d: -1 }, oSort: { k: 'n', d: -1 }, lk: { pid: '', q: '', sort: { k: 'name', d: 1 } }, logPage: 0, critSort: 'code', lastW: 0,
   // v2 – khung nhìn theo vai trò
   views: [], vid: null, vidShown: null, vidPref: null, vkind: '', vcap: '', seenBy: new Map(),
   gorder: GROUP_ORDER_TIH, covLabel: 'Toàn cấp', cmpLabel: 'toàn cấp', levels: [], bench: {}, me: null,
@@ -1299,6 +1299,7 @@ function hydrateRec(r, cap, critCache) {
   if (!h.ok.startsWith(c + ':')) h.ok = `${c}:${h.ok}`;
   h.rel = typeof r.rel === 'string' ? r.rel : '';
   h.oe = typeof r.oe === 'string' ? r.oe.toLowerCase() : '';
+  h.lk = lessonKey(h); // khóa tiết thực tế (có cấp; phạm vi cá nhân theo rel) – nhiều phiếu cùng một tiết tính là một tiết
   return h;
 }
 // Trạng thái + dữ liệu đã giải mã của một phạm vi: { state: 'loading'|'missing'|'denied'|'ready', list, doc, key, partial }
@@ -1563,6 +1564,8 @@ function setViewId(id, opt = {}) {
     Object.assign(S.f, { group: '', subject: '', grade: '', obs: '', q: '' }); $('#fQ').value = ''; $('#fObs').value = '';
     S.logPage = 0; closePanel(); hideTip();
   }
+  // Lọc tổ không kèm tab = tổ của GV ĐƯỢC DỰ (dòng tổ ở Toàn trường): tab đang mở lọc theo tổ khác nghĩa (người đi dự / tra cứu) → mở Tổng quan.
+  if (!opt.tab && opt.group && groupMode(S.tab) !== 'tg') opt = { ...opt, tab: 'overview' };
   if (opt.tab && VIEWS.includes(opt.tab)) { S.tab = opt.tab; ls.set('hms.tab', opt.tab); document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab))); requestAnimationFrame(revealActiveTab); }
   renderSwitcher();
   applyData();
@@ -1961,7 +1964,7 @@ function applyFilters(list, R, opt = {}) {
   const f = S.f, q = fold(f.q);
   return list.filter(r =>
     (!R || (r.day >= R.a && r.day <= R.b)) &&
-    (!f.group || r.tg === f.group) &&
+    (!f.group || opt.ignoreGroup || r.tg === f.group) &&
     (!f.obs || (f.obs === 'bgh' ? r.isBGH : !r.isBGH)) &&
     (opt.ignoreDims || ((!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || r.search.includes(q)))));
 }
@@ -2022,10 +2025,40 @@ function switchTab(t) {
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) switchTab(b.dataset.tab); });
 
 /* ======================= Tổng hợp ======================= */
+// Hai cách đếm: n = số PHIẾU (mỗi người dự một phiếu – mức độ tham gia), nl = số TIẾT thực tế (các phiếu cùng GV dạy + ngày +
+// lớp + tiết gộp làm một – độ phủ). Điểm TB, xếp loại, tỷ lệ Tốt tính trên từng phiếu (mỗi người dự chấm riêng).
+const nLes = list => { const s = new Set(); for (const r of list) s.add(r.lk); return s.size; };
+const tpTxt = (nl, n) => `${nf0.format(nl)} tiết · ${nf0.format(n)} phiếu`;
+// Dòng phụ dưới con số TIẾT: mức thay đổi (tính trên số tiết) đứng ngay sau con số, rồi mới đến số phiếu – tránh đọc nhầm là
+// thay đổi của số phiếu. Không có kỳ so sánh → số phiếu · thông tin thay thế.
+const subTP = (n, d, alt) => (d ? `${d} · <b>${nf0.format(n)}</b> phiếu` : `<b>${nf0.format(n)}</b> phiếu · ${alt}`);
 function agg(list) {
   const lv = Object.fromEntries(LEVELS.map(l => [l.key, 0])); let s = 0, st = 0, sm = 0;
   list.forEach(r => { s += r.avg; st += r.total; sm += r.max; lv[r.level]++; });
-  return { n: list.length, avg: list.length ? s / list.length : null, total: list.length ? st / list.length : null, max: list.length ? sm / list.length : null, lv };
+  return { n: list.length, nl: nLes(list), avg: list.length ? s / list.length : null, total: list.length ? st / list.length : null, max: list.length ? sm / list.length : null, lv };
+}
+// Bảng theo tổ (Tổng quan của cấp & Toàn trường): tiết được dự · phiếu · lượt đi dự · GV được dự · điểm TB · phân loại.
+// Tiết / phiếu / điểm: theo tổ của GV DẠY (tg). Lượt đi dự: phiếu GV trong tổ đã nộp khi đi dự giờ, theo tổ người dự ghi trên
+// phiếu (og – như tab “Giáo viên đi dự giờ”), cùng kỳ và bộ lọc. Tổ có trong DS Nhân sự (known) chỉ có lượt đi dự – chưa có
+// tiết được dự trong kỳ – vẫn có một dòng; phiếu BGH đi dự không thuộc tổ nào.
+function toTable(cur, obsList, known, ord) {
+  const tau = groupBy(cur, 'tg'), obs = groupBy(obsList.filter(r => r.og && r.og !== TO_BGH), 'og');
+  const gs = new Set(tau.keys()); obs.forEach((_, g) => { if (known.has(g)) gs.add(g); });
+  return [...gs].sort((a, b) => ord(a) - ord(b) || a.localeCompare(b, 'vi')).map(g => {
+    const l = tau.get(g) || [];
+    return { g, a: agg(l), nT: new Set(l.map(r => r.tk)).size, nObs: obs.get(g)?.length || 0 };
+  });
+}
+const TO_HEAD = `<tr><th>Tổ</th><th class="r" title="Số tiết thực tế được dự giờ của giáo viên thuộc tổ (theo tổ của GV dạy ghi trên phiếu) – nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết<br>được dự</th><th class="r" title="Số phiếu đánh giá các tiết đó – một tiết có 2 người dự là 2 phiếu. Điểm TB và phân loại tính trên các phiếu">Phiếu</th><th class="r" title="Số phiếu giáo viên trong tổ đã nộp khi đi dự giờ (theo tổ người dự ghi trên phiếu – như tab “Giáo viên đi dự giờ”). Lượt dự của BGH được tính riêng">Lượt<br>đi dự</th><th class="r" title="Giáo viên đã được dự ít nhất 1 tiết / tổng giáo viên đang công tác của tổ – theo tổ trong DS Nhân sự (có thể khác tổ ghi trên phiếu); không theo bộ lọc môn, khối, tìm kiếm">GV<br>được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr>`;
+// attrs: thuộc tính bấm của dòng có tiết được dự; dòng chỉ có lượt đi dự dùng obsAttrs (mở tab “Giáo viên đi dự giờ”, lọc theo tổ).
+// Đang lọc môn/khối/người dự/tìm kiếm: tổ có thể có tiết được dự trong kỳ nhưng bị bộ lọc ẩn → nói rõ “theo bộ lọc”.
+function toRowHTML(x, attrs, obsAttrs, cov, color = '') {
+  const has = x.a.n > 0, flt = !!(S.f.subject || S.f.grade || S.f.obs || S.f.q);
+  const none = flt ? 'Không có tiết được dự trong kỳ theo bộ lọc đang chọn' : 'Chưa có tiết được dự trong kỳ';
+  const obsCell = x.g === TO_BGH ? '<span class="ts" title="Lượt dự giờ của Ban Giám hiệu được tính riêng (Lượt BGH dự giờ)">–</span>' : nf0.format(x.nObs);
+  return `<tr class="click" ${has ? attrs : `${obsAttrs} title="${none} – bấm để xem các lượt đi dự của tổ"`}><td class="tn">${esc(x.g)}</td><td class="r num">${nf0.format(x.a.nl)}</td><td class="r num">${nf0.format(x.a.n)}</td><td class="r num">${obsCell}</td><td class="r num">${cov}</td>` +
+    `<td>${has ? `<div class="inbar"${color ? ` style="--series:${color}"` : ''}><div class="track"><div class="fill" style="width:${x.a.avg / 5 * 100}%"></div></div><span class="score">${f2(x.a.avg)}</span></div>` : '<span class="ts">–</span>'}</td>` +
+    `<td>${has ? stackLv(x.a.lv, x.a.n, 10) : `<span class="ts">${flt ? 'Không có tiết theo bộ lọc' : 'Chưa có tiết được dự'}</span>`}</td></tr>`;
 }
 function critStats(list, crit = S.crit) {
   return crit.map((k, j) => {
@@ -2053,7 +2086,7 @@ function teacherStats(list) {
   const out = [...groupBy(list, 'tk')].map(([k, recs]) => {
     recs = recs.slice().sort((a, b) => a.day - b.day || a.ts - b.ts);
     const A = agg(recs);
-    return { key: k, name: teacherName(recs), group: recs[0].tg, recs, n: A.n, avg: A.avg, lv: A.lv, min: Math.min(...recs.map(r => r.avg)), last: recs[recs.length - 1], subjects: [...new Set(recs.map(r => r.subject))].filter(Boolean), ma: topMa(recs) };
+    return { key: k, name: teacherName(recs), group: recs[0].tg, recs, n: A.n, nl: A.nl, avg: A.avg, lv: A.lv, min:Math.min(...recs.map(r => r.avg)), last: recs[recs.length - 1], subjects: [...new Set(recs.map(r => r.subject))].filter(Boolean), ma: topMa(recs) };
   });
   // Hai GV trùng họ tên (khác người – máy chủ ghép theo mã nhân sự) → ghi kèm mã để phân biệt.
   const cnt = new Map(); out.forEach(t => cnt.set(fold(t.name), (cnt.get(fold(t.name)) || 0) + 1));
@@ -2175,15 +2208,25 @@ function renderAll() {
   if (!S.loadedAt) return;
   syncFilterUI();
   const c = ctx();
-  const unit = S.vkind === 'person' ? 'phiếu liên quan' : 'phiếu';
-  $('#rangeNote').textContent = `${PERIOD_LABEL[S.f.period]}: ${fmtD(c.R.a)}${+c.R.a !== +c.R.b ? ' – ' + fmtD(c.R.b) : ''} · ${nf0.format(c.cur.length)} ${unit}`;
-  $('#cntL').textContent = nf0.format(c.cur.length);
-  $('#cntT').textContent = nf0.format(new Set(c.cur.map(r => r.tk)).size);
-  $('#cntO').textContent = nf0.format(new Set(obsFiltered(c.R).map(obsKeyOf)).size);
   const tabbed = S.vkind !== 'school' && S.vkind !== 'person';
-  $('#cntP').textContent = nf0.format(peopleList(c.R).length);
+  const obsL = obsFiltered(c.R), nPeople = peopleList(c.R).length;
+  // Số đếm theo nghĩa của tab: “Giáo viên đi dự giờ” – phiếu đã chấm (lọc tổ theo tổ NGƯỜI DỰ), “Tra cứu” – số giáo viên.
+  const cnt = S.vkind === 'person' ? `${nf0.format(c.cur.length)} phiếu liên quan`
+    : tabbed && S.tab === 'observers' ? `${nf0.format(obsL.length)} phiếu đã chấm`
+    : tabbed && S.tab === 'lookup' ? `${nf0.format(nPeople)} giáo viên` : tpTxt(nLes(c.cur), c.cur.length);
+  $('#rangeNote').textContent = `${PERIOD_LABEL[S.f.period]}: ${fmtD(c.R.a)}${+c.R.a !== +c.R.b ? ' – ' + fmtD(c.R.b) : ''} · ${cnt}`;
+  // Số trên từng tab = số tab đó sẽ hiện khi mở: mỗi loại tab hiểu bộ lọc tổ theo nghĩa riêng (tổ GV được dự / tổ người đi dự /
+  // tổ của từng người) và bỏ tổ không có trong danh sách của nó khi chuyển tab (buildFilterOptions) – vd. sau khi bấm dòng tổ
+  // chỉ có lượt đi dự, tab “Giáo viên dự giờ” không hiện 0.
+  const g = S.f.group, gm = groupMode(S.tab);
+  const keeps = m => !g || m === gm || (m === 'people' ? peopleScope(c.R).some(q => q.group === g) : S.records.some(r => r[m] === g));
+  const curB = keeps('tg') ? c.cur : applyFilters(S.records, c.R, { ignoreGroup: true });
+  const obsB = keeps('og') ? obsL : obsFiltered(c.R, { ignoreGroup: true });
+  $('#cntL').textContent = nf0.format(curB.length);
+  $('#cntT').textContent = nf0.format(new Set(curB.map(r => r.tk)).size);
+  $('#cntO').textContent = nf0.format(new Set(obsB.map(obsKeyOf)).size);
+  $('#cntP').textContent = nf0.format(keeps('people') ? nPeople : peopleList(c.R, { ignoreGroup: true }).length);
   document.documentElement.dataset.tab = tabbed ? S.tab : '';
-  if (tabbed && S.tab === 'lookup') $('#rangeNote').textContent = `${PERIOD_LABEL[S.f.period]}: ${fmtD(c.R.a)}${+c.R.a !== +c.R.b ? ' – ' + fmtD(c.R.b) : ''} · ${nf0.format(peopleList(c.R).length)} giáo viên`;
   const special = S.vkind === 'school' ? 'school' : S.vkind === 'person' ? 'me' : '';
   VIEWS.forEach(t => $('#v-' + t).hidden = !!special || t !== S.tab);
   $('#v-school').hidden = special !== 'school'; $('#v-me').hidden = special !== 'me'; $('#v-state').hidden = true;
@@ -2211,26 +2254,29 @@ function renderOverview(c) {
   const lvB0 = S.vkind === 'to' ? S.bench[S.vcap]?.level : null, lvB = lvB0 && !lvB0.suppressed ? lvB0 : null;
   const today = sod(new Date());
   const wk = applyFilters(S.records, { a: mondayOf(today), b: today });
-  const nToday = wk.filter(r => +r.day === +today).length;
+  const wkT = wk.filter(r => +r.day === +today), nToday = nLes(wkT), nWk = nLes(wk);
   const cov = coverage(c.covList);
   const bgh = c.cur.filter(r => r.isBGH).length, bghP = c.prev ? c.prev.filter(r => r.isBGH).length : null;
   const tốt = A.n ? pctN(A.lv.tot, A.n) : null, tốtP = B && B.n ? pctN(B.lv.tot, B.n) : null;
-  const kpi = (icon, lb, val, sub, accent) => `<div class="card kpi${accent ? ' accent' : ''}"><div class="lb"><i>${icon}</i>${lb}</div><div class="v">${val}</div><div class="sub">${sub || '&nbsp;'}</div></div>`;
+  const kpi = (icon, lb, val, sub, accent, tip) => `<div class="card kpi${accent ? ' accent' : ''}"${tip ? ` title="${esc(tip)}"` : ''}><div class="lb"><i>${icon}</i>${lb}</div><div class="v">${val}</div><div class="sub">${sub || '&nbsp;'}</div></div>`;
   const span = Math.round((c.R.b - c.R.a) / DAY) + 1;
+  const nTk = new Set(c.cur.map(r => r.tk)).size;
 
   v.innerHTML = `
   <div class="kpis">
-    ${kpi(ICON.doc, 'Tiết đã dự giờ', nf0.format(A.n), (B && deltaHTML(A.n, B.n)) || `${esc(PERIOD_LABEL[S.f.period])} · ${nf0.format(new Set(c.cur.map(r => r.tk)).size)} GV được dự`, true)}
-    ${kpi(ICON.cal, 'Hôm nay', nf0.format(nToday) + '<small>tiết</small>', `Tuần này: <b>${nf0.format(wk.length)}</b> tiết`)}
+    ${kpi(ICON.doc, 'Tiết đã dự giờ', nf0.format(A.nl), subTP(A.n, B && deltaHTML(A.nl, B.nl), `${nf0.format(nTk)} GV được dự`), true,
+      `Số tiết thực tế được dự giờ: các phiếu cùng giáo viên dạy, ngày dạy, lớp và tiết tính là 1 tiết. Số phiếu: mỗi người dự nộp 1 phiếu (một tiết có 2 người dự là 2 phiếu).`)}
+    ${kpi(ICON.cal, 'Hôm nay', nf0.format(nToday) + '<small>tiết</small>', `Tuần này: <b>${nf0.format(nWk)}</b> tiết`, false,
+      `Hôm nay: ${tpTxt(nToday, wkT.length)} · Tuần này: ${tpTxt(nWk, wk.length)}`)}
     ${kpi(ICON.star, 'Điểm trung bình', A.avg != null ? f2(A.avg) + '<small>/5</small>' : '–', A.n ? ((B && B.n && deltaHTML(A.avg, B.avg, { mode: 'abs' })) || (lvB?.avg != null ? `TB toàn cấp ${esc(capLabel(S.vcap))}: <b>${fB(lvB, lvB.avg)}</b>` : '') || (CFG.SHOW_TOTAL ? `≈ ${nf1.format(A.total)}/${Math.round(A.max)} điểm mỗi phiếu` : '')) : '')}
     ${kpi(ICON.award, 'Tỷ lệ giờ dạy Tốt', tốt != null ? nf0.format(Math.round(tốt)) + '<small>%</small>' : '–', A.n ? (tốtP != null ? deltaHTML(tốt, tốtP, { mode: 'pp' }) : `${nf0.format(A.lv.tot)}/${nf0.format(A.n)} phiếu`) : '')}
     ${kpi(ICON.users, 'GV đã được dự giờ', S.staffOk ? `${nf0.format(cov.done)}<small>/${nf0.format(cov.total)}</small>` : nf0.format(new Set(c.cur.map(r => r.tk)).size), S.staffOk ? `Độ phủ <b>${pct(cov.done, cov.total)}</b> · còn ${nf0.format(cov.total - cov.done)} GV chưa dự` : 'Chưa đọc được DS nhân sự')}
-    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số tiết`)}
+    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số phiếu`, false, 'Số phiếu do thành viên Ban Giám hiệu nộp khi đi dự giờ')}
   </div>
   <div class="grid" style="margin-top:16px">
     <div class="card s8"><div class="card-hd"><div><h2 id="tsTitle"></h2><p id="tsSub"></p></div></div><div class="chart" id="chTs"></div></div>
     <div class="card s4"><div class="card-hd"><div><h2>Phân loại giờ dạy</h2><p>Theo điểm TB/tiêu chí của mỗi phiếu</p></div></div><div id="lvBox"></div></div>
-    <div class="card s7"><div class="card-hd"><div>${S.vkind === 'to' ? '<h2>Theo giáo viên trong tổ</h2><p>Bấm một dòng để xem hồ sơ dự giờ của giáo viên</p>' : '<h2>Theo tổ chuyên môn</h2><p>Tổ của giáo viên dạy · bấm một dòng để lọc theo tổ</p>'}</div></div><div id="grpBox"></div></div>
+    <div class="card s7"><div class="card-hd"><div>${S.vkind === 'to' ? '<h2>Theo giáo viên trong tổ</h2><p>Bấm một dòng để xem hồ sơ dự giờ của giáo viên</p>' : '<h2>Theo tổ chuyên môn</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đã nộp khi đi dự giờ · bấm một dòng để lọc theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p>'}</div></div><div id="grpBox"></div></div>
     <div class="card s5"><div class="card-hd"><div><h2 id="trTitle">Xu hướng điểm trung bình</h2><p id="trSub"></p></div></div><div class="chart" id="chTr"></div></div>
     <div class="card s6"><div class="card-hd"><div><h2>Giờ dạy cần quan tâm</h2><p>Xếp loại ${[...WATCH_LV].map(k => LVMAP[k].name).join('/')} hoặc có tiêu chí ≤ ${LOW_SCORE} điểm</p></div></div><div id="watchBox"></div></div>
     <div class="card s6"><div class="card-hd"><div><h2>Phiếu mới nhất</h2><p>Cập nhật theo thời gian thực từ biểu mẫu</p></div><div class="act"><button class="btn" data-go="log">Xem tất cả</button></div></div><div id="feedBox"></div></div>
@@ -2242,7 +2288,7 @@ function renderOverview(c) {
     $('#tsTitle').textContent = 'Số tiết dự giờ theo tiết học'; $('#tsSub').textContent = fmtD(c.R.a);
     const g = groupBy(c.cur, 'period');
     const keys = [...g.keys()].sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99));
-    columnChart(ts, keys.map(k => { const a = agg(g.get(k)); return { label: k.replace('Tiết ', 'T'), v: a.n, tip: `<b>${esc(k)}</b><br>${a.n} tiết · TB ${f2(a.avg)}` }; }), { aria: 'Số tiết dự giờ theo tiết' });
+    columnChart(ts, keys.map(k => { const a = agg(g.get(k)); return { label: k.replace('Tiết ', 'T'), v: a.nl, tip: `<b>${esc(k)}</b><br>${tpTxt(a.nl, a.n)} · TB ${f2(a.avg)}` }; }), { aria: 'Số tiết dự giờ theo tiết' });
   } else {
     const weekly = span > 92;
     $('#tsTitle').textContent = weekly ? 'Số tiết dự giờ theo tuần' : 'Số tiết dự giờ theo ngày';
@@ -2250,10 +2296,10 @@ function renderOverview(c) {
     const pts = [];
     if (weekly) {
       const g = groupBy(c.cur, r => +mondayOf(r.day));
-      for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.n, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>${a.n} tiết${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
+      for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
     } else {
       const g = groupBy(c.cur, r => +r.day);
-      for (let d = new Date(c.R.a); d <= c.R.b; d = addDays(d, 1)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.n, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>${a.n} tiết${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
+      for (let d = new Date(c.R.a); d <= c.R.b; d = addDays(d, 1)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
     }
     columnChart(ts, pts, { aria: 'Số tiết dự giờ theo thời gian' });
   }
@@ -2264,17 +2310,15 @@ function renderOverview(c) {
 
   // Theo tổ (khung nhìn một tổ: theo giáo viên trong tổ)
   if (S.vkind === 'to') {
-    const ts = teacherStats(c.cur).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'vi'));
+    const ts = teacherStats(c.cur).sort((a, b) => b.nl - a.nl || b.n - a.n || a.name.localeCompare(b.name, 'vi'));
     const top = ts.slice(0, 10);
-    $('#grpBox').innerHTML = ts.length ? `<div class="tbl-wrap"><table><thead><tr><th>Giáo viên</th><th class="r">Số tiết</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr></thead><tbody>${top.map(t => `<tr class="click" data-teacher="${esc(t.key)}"><td class="tn">${esc(t.name)}</td><td class="r num">${nf0.format(t.n)}</td><td><div class="inbar"><div class="track"><div class="fill" style="width:${t.avg / 5 * 100}%"></div></div><span class="score">${f2(t.avg)}</span></div></td><td>${stackLv(t.lv, t.n, 10)}</td></tr>`).join('')}</tbody></table></div>${ts.length > top.length ? `<div class="pager"><span>Hiển thị ${top.length}/${ts.length} giáo viên</span><button class="btn" data-go="teachers">Xem tất cả</button></div>` : ''}` : emptyHTML();
+    $('#grpBox').innerHTML = ts.length ? `<div class="tbl-wrap"><table><thead><tr><th>Giáo viên</th><th class="r" title="Số tiết thực tế được dự giờ – nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết được dự</th><th class="r" title="Số phiếu đánh giá – một tiết có 2 người dự là 2 phiếu">Phiếu</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr></thead><tbody>${top.map(t => `<tr class="click" data-teacher="${esc(t.key)}"><td class="tn">${esc(t.name)}</td><td class="r num">${nf0.format(t.nl)}</td><td class="r num">${nf0.format(t.n)}</td><td><div class="inbar"><div class="track"><div class="fill" style="width:${t.avg / 5 * 100}%"></div></div><span class="score">${f2(t.avg)}</span></div></td><td>${stackLv(t.lv, t.n, 10)}</td></tr>`).join('')}</tbody></table></div>${ts.length > top.length ? `<div class="pager"><span>Hiển thị ${top.length}/${ts.length} giáo viên</span><button class="btn" data-go="teachers">Xem tất cả</button></div>` : ''}` : emptyHTML();
   }
-  const groups = S.vkind === 'to' ? [] : [...groupBy(c.cur, 'tg')].sort((a, b) => gOrd(a[0]) - gOrd(b[0]) || a[0].localeCompare(b[0], 'vi'));
-  const covMap = new Map(cov.groups.map(g => [g.group, g]));
-  const maxAvg = 5;
-  if (S.vkind !== 'to') $('#grpBox').innerHTML = groups.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tổ</th><th class="r">Số tiết</th><th class="r">GV được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr></thead><tbody>${groups.map(([g, l]) => {
-    const a = agg(l), cg = covMap.get(g), nT = new Set(l.map(r => r.tk)).size;
-    return `<tr class="click" data-grp="${esc(g)}"><td class="tn">${esc(g)}</td><td class="r num">${nf0.format(a.n)}</td><td class="r num">${S.staffOk && cg ? `${cg.done}/${cg.total}` : nT}</td><td><div class="inbar"><div class="track"><div class="fill" style="width:${a.avg / maxAvg * 100}%"></div></div><span class="score">${f2(a.avg)}</span></div></td><td>${stackLv(a.lv, a.n, 10)}</td></tr>`;
-  }).join('')}</tbody></table></div>` : emptyHTML();
+  if (S.vkind !== 'to') {
+    const covMap = new Map(cov.groups.map(g => [g.group, g]));
+    const rows = toTable(c.cur, obsFiltered(c.R), new Set(S.staffOk ? S.staff.map(x => x.group) : []), gOrd);
+    $('#grpBox').innerHTML = rows.length ? `<div class="tbl-wrap"><table><thead>${TO_HEAD}</thead><tbody>${rows.map(x => { const cg = covMap.get(x.g); return toRowHTML(x, `data-grp="${esc(x.g)}"`, `data-obsgrp="${esc(x.g)}"`, S.staffOk && cg ? `${cg.done}/${cg.total}` : x.nT); }).join('')}</tbody></table></div>` : emptyHTML();
+  }
 
   // Xu hướng
   const tr = $('#chTr');
@@ -2284,10 +2328,10 @@ function renderOverview(c) {
   const tp = [];
   if (weeklyTr) {
     const g = groupBy(c.cur, r => +mondayOf(r.day));
-    for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d); if (l) { const a = agg(l); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>TB ${f2(a.avg)} · ${a.n} tiết<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); } }
+    for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d); if (l) { const a = agg(l); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); } }
   } else {
     const g = groupBy(c.cur, r => +r.day);
-    [...g.keys()].sort((a, b) => a - b).forEach(k => { const d = new Date(k), a = agg(g.get(k)); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>TB ${f2(a.avg)} · ${a.n} tiết<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); });
+    [...g.keys()].sort((a, b) => a - b).forEach(k => { const d = new Date(k), a = agg(g.get(k)); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); });
   }
   lineChart(tr, tp, { aria: 'Xu hướng điểm trung bình' });
 
@@ -2328,21 +2372,21 @@ function renderCriteria(c) {
 
   // Heatmap tổ × lĩnh vực
   const groups = [...groupBy(c.cur, 'tg')].sort((a, b) => gOrd(a[0]) - gOrd(b[0]) || a[0].localeCompare(b[0], 'vi'));
-  const cells = groups.map(([g, l]) => [g, l.length, [1, 2, 3, 4, 5].map(d => domAvg(l, d))]);
+  const cells = groups.map(([g, l]) => [g, l.length, [1, 2, 3, 4, 5].map(d => domAvg(l, d)), nLes(l)]);
   const allV = cells.flatMap(x => x[2]).filter(x => x != null);
   const lo = Math.min(...allV), hi = Math.max(...allV);
-  const heat = `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${[1, 2, 3, 4, 5].map(d => `<th class="c" title="${DOMAINS[d]}">${ROMAN[d]}</th>`).join('')}<th class="c">Chung</th></tr></thead><tbody>${cells.map(([g, n, ds]) => {
+  const heat = `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${[1, 2, 3, 4, 5].map(d => `<th class="c" title="${DOMAINS[d]}">${ROMAN[d]}</th>`).join('')}<th class="c">Chung</th></tr></thead><tbody>${cells.map(([g, n, ds, nl]) => {
     const all = agg(c.cur.filter(r => r.tg === g)).avg;
-    return `<tr><td class="rh">${esc(g)}<small>${n} tiết</small></td>${ds.map((x, i) => { if (x == null) return '<td class="na">–</td>'; const col = seqColor(hi > lo ? (x - lo) / (hi - lo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(g)}</b> · ${ROMAN[i + 1]}. ${DOMAINS[i + 1]}<br>TB ${f2(x)} · ${n} tiết`)}">${f2(x)}</td>`; }).join('')}<td class="c score">${f2(all)}</td></tr>`;
+    return `<tr><td class="rh">${esc(g)}<small>${tpTxt(nl, n)}</small></td>${ds.map((x, i) => { if (x == null) return '<td class="na">–</td>'; const col = seqColor(hi > lo ? (x - lo) / (hi - lo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(g)}</b> · ${ROMAN[i + 1]}. ${DOMAINS[i + 1]}<br>TB ${f2(x)} · ${tpTxt(nl, n)}`)}">${f2(x)}</td>`; }).join('')}<td class="c score">${f2(all)}</td></tr>`;
   }).join('')}</tbody></table></div><div class="scale"><span>${f2(lo)}</span><span class="g" style="background:linear-gradient(90deg,${seqColor(0).bg},${seqColor(.5).bg},${seqColor(1).bg})"></span><span>${f2(hi)}</span><span style="margin-left:8px">I–V: ${[1, 2, 3, 4, 5].map(d => `${ROMAN[d]} ${DOMAINS[d]}`).join(' · ')}</span></div>`;
 
   // Môn học – dot plot
-  const subs = [...groupBy(c.cur, 'subject')].map(([s, l]) => ({ s, n: l.length, avg: agg(l).avg })).sort((a, b) => b.avg - a.avg);
+  const subs = [...groupBy(c.cur, 'subject')].map(([s, l]) => ({ s, n: l.length, nl: nLes(l), avg: agg(l).avg })).sort((a, b) => b.avg - a.avg);
   const sLo = Math.min(3.5, Math.floor(Math.min(...subs.map(x => x.avg)) * 2) / 2), sHi = 5;
   const xp = v => (v - sLo) / (sHi - sLo) * 100;
   const schoolAvg = agg(c.cur).avg;
   const ticks = []; for (let t = sLo; t <= sHi + 1e-9; t += 0.5) ticks.push(t);
-  const dots = `<div class="legend" style="margin-bottom:10px"><span style="--c:var(--series)">Điểm TB môn</span><span style="--c:var(--muted)">TB chung ${f2(schoolAvg)} (vạch dọc)</span></div><div class="dots">${subs.map(x => `<div class="dot-row" data-tip="${esc(`<b>${esc(x.s)}</b><br>TB ${f2(x.avg)} · ${x.n} tiết`)}"><div class="nm">${esc(x.s)}</div><div class="tr">${ticks.map(t => `<span class="gl" style="left:${xp(t)}%"></span>`).join('')}<span class="gl" style="left:${xp(schoolAvg)}%;background:var(--muted);width:2px"></span><i style="left:${xp(x.avg)}%"></i></div><div class="vv"><b>${f2(x.avg)}</b> <small>· ${x.n}</small></div></div>`).join('')}
+  const dots = `<div class="legend" style="margin-bottom:10px"><span style="--c:var(--series)">Điểm TB môn</span><span style="--c:var(--muted)">TB chung ${f2(schoolAvg)} (vạch dọc)</span></div><div class="dots">${subs.map(x => `<div class="dot-row" data-tip="${esc(`<b>${esc(x.s)}</b><br>TB ${f2(x.avg)} · ${tpTxt(x.nl, x.n)}`)}"><div class="nm">${esc(x.s)}</div><div class="tr">${ticks.map(t => `<span class="gl" style="left:${xp(t)}%"></span>`).join('')}<span class="gl" style="left:${xp(schoolAvg)}%;background:var(--muted);width:2px"></span><i style="left:${xp(x.avg)}%"></i></div><div class="vv"><b>${f2(x.avg)}</b> <small>· ${x.nl}</small></div></div>`).join('')}
     <div class="dot-axis"><span></span><div class="ax">${ticks.map(t => `<span style="left:${xp(t)}%">${nf1.format(t)}</span>`).join('')}</div><span></span></div></div>`;
 
   v.innerHTML = `
@@ -2355,7 +2399,7 @@ function renderCriteria(c) {
     <div class="card s4"><div class="card-hd"><div><h2>5 tiêu chí cần ưu tiên cải thiện</h2><p>Điểm TB thấp nhất trong kỳ</p></div></div>
       <div class="weak-list">${weak.map((k, i) => { const p = csP ? csP[k.j].avg : null; return `<div class="weak-item"><div class="rk">${i + 1}</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">${pct(k.b.low + k.b.s3, k.n)} phiếu chỉ đạt ≤ 3 điểm${p != null ? ' · ' + deltaHTML(k.avg, p, { mode: 'abs', label: '' }) : ''}</div></div><div class="score">${f2(k.avg)}</div></div>`; }).join('')}</div></div>
     <div class="card s7"><div class="card-hd"><div><h2>Điểm TB theo tổ × lĩnh vực</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng)</p></div></div>${heat}</div>
-    <div class="card s5"><div class="card-hd"><div><h2>Điểm TB theo môn học</h2><p>Số sau dấu chấm là số tiết được dự</p></div></div>${dots}</div>
+    <div class="card s5"><div class="card-hd"><div><h2>Điểm TB theo môn học</h2><p>Số sau dấu chấm là số tiết được dự · điểm TB tính trên các phiếu</p></div></div>${dots}</div>
   </div>`;
 }
 
@@ -2364,18 +2408,18 @@ function renderTeachers(c) {
   const v = $('#v-teachers');
   const ts = teacherStats(c.cur);
   const { k, d } = S.tSort;
-  const key = { name: t => t.name, group: t => gOrd(t.group) * 1000 + 0, n: t => t.n, avg: t => t.avg, min: t => t.min, last: t => +t.last.day }[k] || (t => t.n);
+  const key = { name: t => t.name, group: t => gOrd(t.group) * 1000 + 0, nl: t => t.nl * 1e4 + t.n, n: t => t.n, avg: t => t.avg, min: t => t.min, last: t => +t.last.day }[k] || (t => t.nl * 1e4 + t.n);
   ts.sort((a, b) => { const x = key(a), y = key(b); const r = typeof x === 'string' ? x.localeCompare(y, 'vi') : x - y; return r * d || a.name.localeCompare(b.name, 'vi'); });
-  const th = (id, lb, cls = '') => `<th class="${cls}${S.tSort.k === id ? ' sorted' : ''}" data-sort="${id}">${lb}<span class="ar">${S.tSort.k === id ? (d > 0 ? '▲' : '▼') : '↕'}</span></th>`;
+  const th = (id, lb, cls = '', tip = '') => `<th class="${cls}${S.tSort.k === id ? ' sorted' : ''}" data-sort="${id}"${tip ? ` title="${esc(tip)}"` : ''}>${lb}<span class="ar">${S.tSort.k === id ? (d > 0 ? '▲' : '▼') : '↕'}</span></th>`;
   const lowN = ts.filter(t => WATCH_LV.has(levelOf(t.avg))).length; // TB dưới ngưỡng Đạt
-  v.innerHTML = `<div class="card"><div class="card-hd"><div><h2>Kết quả theo giáo viên được dự giờ</h2><p>${nf0.format(ts.length)} giáo viên · ${nf0.format(c.cur.length)} phiếu${lowN ? ` · <span style="color:var(--down)">${lowN} GV có điểm TB dưới ${nf1.format(LVMAP.dat.min)}</span>` : ''} · bấm vào một dòng để xem hồ sơ dự giờ</p></div>
+  v.innerHTML = `<div class="card"><div class="card-hd"><div><h2>Kết quả theo giáo viên được dự giờ</h2><p>${nf0.format(ts.length)} giáo viên · ${tpTxt(nLes(c.cur), c.cur.length)}${lowN ? ` · <span style="color:var(--down)">${lowN} GV có điểm TB dưới ${nf1.format(LVMAP.dat.min)}</span>` : ''} · bấm vào một dòng để xem hồ sơ dự giờ</p></div>
     <div class="act"><button class="btn" id="expT">${ICON.dl}Xuất CSV</button></div></div>
-    ${ts.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th>${th('name', 'Giáo viên')}${th('group', 'Tổ')}${th('n', 'Số tiết', 'r')}${th('avg', 'Điểm TB', 'r')}${th('min', 'Thấp nhất', 'r')}<th>Diễn biến</th>${th('last', 'Lần gần nhất')}<th style="min-width:120px">Phân loại</th></tr></thead><tbody>
-    ${ts.map((t, i) => `<tr class="click" data-teacher="${esc(t.key)}"><td class="ts num">${i + 1}</td><td><div class="tn">${esc(t.name)}</div><div class="ts">${t.dup ? `${t.ma ? `Mã ${esc(t.ma)}` : 'Chưa xác định mã'} · ` : ''}${esc(t.subjects.slice(0, 3).join(', '))}</div></td><td><span class="gtag">${esc(t.group)}</span></td><td class="r num">${t.n}</td><td class="r">${lvChip(levelOf(t.avg), t.avg)}</td><td class="r num">${f2(t.min)}</td><td>${spark(t.recs.map(r => r.avg))}</td><td class="num">${fmtD(t.last.day)}${Date.now() - t.last.ts < 7 * DAY ? `<div class="ts">${esc(ago(t.last.ts))}</div>` : ''}</td><td>${stackLv(t.lv, t.n, 8)}</td></tr>`).join('')}
+    ${ts.length ? `<div class="tbl-wrap"><table><thead><tr><th>#</th>${th('name', 'Giáo viên')}${th('group', 'Tổ')}${th('nl', 'Tiết được dự', 'r', 'Số tiết thực tế được dự giờ – nhiều người cùng dự một tiết vẫn tính 1 tiết')}${th('n', 'Phiếu', 'r', 'Số phiếu đánh giá – một tiết có 2 người dự là 2 phiếu; điểm TB tính trên các phiếu')}${th('avg', 'Điểm TB', 'r')}${th('min', 'Thấp nhất', 'r')}<th>Diễn biến</th>${th('last', 'Lần gần nhất')}<th style="min-width:120px">Phân loại</th></tr></thead><tbody>
+    ${ts.map((t, i) => `<tr class="click" data-teacher="${esc(t.key)}"><td class="ts num">${i + 1}</td><td><div class="tn">${esc(t.name)}</div><div class="ts">${t.dup ? `${t.ma ? `Mã ${esc(t.ma)}` : 'Chưa xác định mã'} · ` : ''}${esc(t.subjects.slice(0, 3).join(', '))}</div></td><td><span class="gtag">${esc(t.group)}</span></td><td class="r num">${t.nl}</td><td class="r num">${t.n}</td><td class="r">${lvChip(levelOf(t.avg), t.avg)}</td><td class="r num">${f2(t.min)}</td><td>${spark(t.recs.map(r => r.avg))}</td><td class="num">${fmtD(t.last.day)}${Date.now() - t.last.ts < 7 * DAY ? `<div class="ts">${esc(ago(t.last.ts))}</div>` : ''}</td><td>${stackLv(t.lv, t.n, 8)}</td></tr>`).join('')}
     </tbody></table></div>` : emptyHTML()}</div>`;
   $('#expT')?.addEventListener('click', () => downloadCSV(`ket-qua-giao-vien_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`,
-    [['Giáo viên', 'Tổ', 'Môn', 'Số tiết', 'Điểm TB', 'Xếp loại TB', 'Thấp nhất', ...LEVELS.map(l => l.name), 'Lần gần nhất'],
-    ...ts.map(t => [t.name, t.group, t.subjects.join('; '), t.n, t.avg.toFixed(2), LVMAP[levelOf(t.avg)].name, t.min.toFixed(2), ...LEVELS.map(l => t.lv[l.key]), fmtD(t.last.day)])]));
+    [['Giáo viên', 'Tổ', 'Môn', 'Tiết được dự', 'Số phiếu', 'Điểm TB', 'Xếp loại TB', 'Thấp nhất', ...LEVELS.map(l => l.name), 'Lần gần nhất'],
+    ...ts.map(t => [t.name, t.group, t.subjects.join('; '), t.nl, t.n, t.avg.toFixed(2), LVMAP[levelOf(t.avg)].name, t.min.toFixed(2), ...LEVELS.map(l => t.lv[l.key]), fmtD(t.last.day)])]));
 }
 
 /* ---------- Giáo viên đi dự giờ: điểm GV chấm khi dự giờ đồng nghiệp ---------- */
@@ -2386,9 +2430,9 @@ const obsKeyOf = r => capPre(r) + (r.op ? '#' + r.op : 'n:' + r.og + '|' + fold(
 const teachKeysOf = r => [...(r.tp ? [capPre(r) + '#' + r.tp] : []), capPre(r) + 'n:' + r.tg + '|' + fold(r.tn)];
 const signed = v => (v == null || !isFinite(v) ? '–' : Math.abs(v) < 0.005 ? '±0' : (v > 0 ? '+' : '−') + nf2.format(Math.abs(v)));
 // Bộ lọc của tab: như tab Giáo viên dự giờ, nhưng “Tổ” là tổ của NGƯỜI ĐI DỰ (og).
-function obsFiltered(R) {
+function obsFiltered(R, opt = {}) {
   const f = S.f, q = fold(f.q);
-  return S.records.filter(r => (!R || (r.day >= R.a && r.day <= R.b)) && (!f.group || r.og === f.group) &&
+  return S.records.filter(r => (!R || (r.day >= R.a && r.day <= R.b)) && (!f.group || opt.ignoreGroup || r.og === f.group) &&
     (!f.obs || (f.obs === 'bgh' ? r.isBGH : !r.isBGH)) && (!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || r.search.includes(q)));
 }
 // Giá trị xuất hiện nhiều nhất; hòa → giá trị của phiếu mới nhất (ổn định giữa bảng và hồ sơ).
@@ -2483,8 +2527,8 @@ function openObserver(key) {
    Một “người” trong phạm vi: khóa nhân thân k (DS Nhân sự; máy chủ đã ghép phiếu → tp người dạy / op người đi dự), phiếu chưa
    ghép được thì theo tổ + họ tên (gộp vào người có k khi tổ + họ tên đó chỉ thuộc về MỘT người trong DS Nhân sự).
    • Vai người đi dự: số phiếu đã nộp (lượt dự), theo tháng – mức độ tham gia.
-   • Vai người được dự: số tiết, điểm TB cá nhân và điểm từng tiêu chí – chất lượng giảng dạy. Điểm cá nhân CHỈ tính từ các
-     tiết GV đó được dự (phiếu GV chấm khi đi dự không tính). */
+   • Vai người được dự: số tiết (thực tế – nhiều người cùng dự một tiết tính 1 tiết), điểm TB cá nhân và điểm từng tiêu chí –
+     chất lượng giảng dạy. Điểm cá nhân CHỈ tính từ các phiếu của tiết GV đó được dự (phiếu GV chấm khi đi dự không tính). */
 let PIDX = { recs: null, staff: null, bgh: null, P: null, alias: null };
 function peopleIndex() {
   if (PIDX.recs === S.records && PIDX.staff === S.staff && PIDX.bgh === S.bghStaff) return PIDX;
@@ -2525,20 +2569,20 @@ function peopleScope(R) {
   return [...peopleIndex().P.values()].filter(q => (S.vkind === 'to' ? q.staff || q.taught.some(inR) : q.staff || q.bgh || q.taught.some(inR) || q.observed.some(inR)));
 }
 // … theo bộ lọc Tổ (tổ của từng người).
-const peopleList = R => { const all = peopleScope(R); return S.f.group ? all.filter(q => q.group === S.f.group) : all; };
+const peopleList = (R, opt = {}) => { const all = peopleScope(R); return S.f.group && !opt.ignoreGroup ? all.filter(q => q.group === S.f.group) : all; };
 function personPeriod(q, R) {
   const inR = r => r.day >= R.a && r.day <= R.b;
   const obs = q.observed.filter(inR).sort((a, b) => b.day - a.day || b.ts - a.ts), tau = q.taught.filter(inR).sort((a, b) => b.day - a.day || b.ts - a.ts);
   const A = agg(tau), last = [...obs, ...tau].reduce((m, r) => (!m || r.day > m ? r.day : m), null);
-  return { obs, tau, avg: tau.length ? A.avg : null, lv: A.lv, last };
+  return { obs, tau, tauN: A.nl, avg: tau.length ? A.avg : null, lv: A.lv, last };
 }
-function monthPts(list, R, unit) {
+function monthPts(list, R, unit, count = l => l.length) {
   const b = new Date(R.b.getFullYear(), R.b.getMonth(), 1), minA = new Date(b.getFullYear(), b.getMonth() - 23, 1); // tối đa 24 tháng gần nhất
   let a = new Date(R.a.getFullYear(), R.a.getMonth(), 1); if (a < minA) a = minA;
   const months = []; for (let d = new Date(a); d <= b; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
   const multiY = months.length && months[0].getFullYear() !== months[months.length - 1].getFullYear();
   return months.map(m => {
-    const n = list.filter(r => r.day.getFullYear() === m.getFullYear() && r.day.getMonth() === m.getMonth()).length;
+    const n = count(list.filter(r => r.day.getFullYear() === m.getFullYear() && r.day.getMonth() === m.getMonth()));
     return { label: `T${m.getMonth() + 1}${multiY ? '/' + String(m.getFullYear()).slice(2) : ''}`, v: n, tip: `<b>Tháng ${m.getMonth() + 1}/${m.getFullYear()}</b><br>${n} ${unit}` };
   });
 }
@@ -2598,7 +2642,7 @@ function peopleRows(c) {
   const f = fold(S.lk.q).trim();
   const rows = peopleList(c.R).map(q => ({ q, ...personPeriod(q, c.R) })).filter(x => !f || fold(x.q.name).includes(f) || (x.q.ma && fold(x.q.ma).includes(f)));
   const { k, d } = S.lk.sort;
-  const key = { name: x => x.q.sortKey, group: x => gOrd(x.q.group) * 1000 + 0, obs: x => x.obs.length, tau: x => x.tau.length, avg: x => x.avg, last: x => (x.last ? +x.last : null) }[k] || (x => x.q.sortKey);
+  const key = { name: x => x.q.sortKey, group: x => gOrd(x.q.group) * 1000 + 0, obs: x => x.obs.length, tau: x => x.tauN * 1e4 + x.tau.length, avg: x => x.avg, last: x => (x.last ? +x.last : null) }[k] || (x => x.q.sortKey);
   rows.sort((a, b) => {
     const x = key(a), y = key(b);
     if (x == null || y == null) return x == null && y == null ? a.q.sortKey.localeCompare(b.q.sortKey, 'vi') : x == null ? 1 : -1;
@@ -2608,33 +2652,33 @@ function peopleRows(c) {
 }
 function fillPeopleTable(c) {
   const rows = peopleRows(c), body = $('#lkBody'); if (!body) return;
-  const tot = rows.reduce((m, x) => ({ o: m.o + x.obs.length, t: m.t + x.tau.length }), { o: 0, t: 0 });
+  const tot = rows.reduce((m, x) => ({ o: m.o + x.obs.length, t: m.t + x.tauN }), { o: 0, t: 0 });
   $('#lkSum').textContent = `${nf0.format(rows.length)} giáo viên · ${nf0.format(tot.o)} lượt đi dự · ${nf0.format(tot.t)} tiết được dự`;
-  body.innerHTML = rows.length ? rows.map((x, i) => `<tr class="click" data-person="${esc(x.q.pid)}"><td class="ts num">${i + 1}</td><td><div class="tn">${esc(x.q.name)}</div><div class="ts">${x.q.ma ? `Mã ${esc(x.q.ma)} · ` : ''}${esc(x.q.subjects.slice(0, 3).join(', ') || x.q.role || '')}</div></td><td><span class="gtag">${esc(x.q.group || '–')}</span></td><td class="r num">${x.obs.length || '<span class="ts">0</span>'}</td><td class="r num">${x.tau.length || '<span class="ts">0</span>'}</td><td class="r">${x.avg != null ? lvChip(levelOf(x.avg), x.avg) : '<span class="ts" title="Chưa có tiết được dự trong kỳ – điểm cá nhân chỉ tính từ các tiết được dự">–</span>'}</td><td class="num">${x.last ? fmtD(x.last) : '<span class="ts">–</span>'}</td></tr>`).join('')
+  body.innerHTML = rows.length ? rows.map((x, i) => `<tr class="click" data-person="${esc(x.q.pid)}"><td class="ts num">${i + 1}</td><td><div class="tn">${esc(x.q.name)}</div><div class="ts">${x.q.ma ? `Mã ${esc(x.q.ma)} · ` : ''}${esc(x.q.subjects.slice(0, 3).join(', ') || x.q.role || '')}</div></td><td><span class="gtag">${esc(x.q.group || '–')}</span></td><td class="r num">${x.obs.length || '<span class="ts">0</span>'}</td><td class="r num">${x.tauN ? `${x.tauN}${x.tau.length !== x.tauN ? `<div class="ts" title="Số phiếu đánh giá các tiết được dự">${x.tau.length} phiếu</div>` : ''}` : '<span class="ts">0</span>'}</td><td class="r">${x.avg != null ? lvChip(levelOf(x.avg), x.avg) : '<span class="ts" title="Chưa có tiết được dự trong kỳ – điểm cá nhân chỉ tính từ các tiết được dự">–</span>'}</td><td class="num">${x.last ? fmtD(x.last) : '<span class="ts">–</span>'}</td></tr>`).join('')
     : `<tr><td colspan="7">${emptyHTML('Không tìm thấy giáo viên phù hợp trong phạm vi đang xem.')}</td></tr>`;
 }
 function renderPeople(v, c) {
   const { k, d } = S.lk.sort;
   const th = (id, lb, cls = '', tip = '') => `<th class="${cls}${k === id ? ' sorted' : ''}" data-lsort="${id}"${tip ? ` title="${esc(tip)}"` : ''}>${lb}<span class="ar">${k === id ? (d > 0 ? '▲' : '▼') : '↕'}</span></th>`;
   v.innerHTML = `${lookupBar()}<div class="card"><div class="card-hd"><div><h2>Tổng hợp theo từng giáo viên</h2><p id="lkSum"></p>
-      <p>Lượt đi dự = số phiếu GV đã nộp khi dự giờ đồng nghiệp (mức độ tham gia). Tiết được dự & điểm TB cá nhân = các tiết GV được dự (chất lượng giảng dạy). Bấm một dòng để xem hồ sơ 2 mặt.</p></div>
+      <p>Lượt đi dự = số phiếu GV đã nộp khi dự giờ đồng nghiệp (mức độ tham gia). Tiết được dự = số tiết thực tế GV được dự (nhiều người cùng dự một tiết vẫn tính 1 tiết; số nhỏ bên dưới là số phiếu khi khác số tiết). Điểm TB cá nhân tính trên các phiếu của những tiết đó (chất lượng giảng dạy). Bấm một dòng để xem hồ sơ 2 mặt.</p></div>
     <div class="act"><button class="btn" id="expP">${ICON.dl}Xuất CSV</button></div></div>
-    <div class="tbl-wrap"><table class="lk-tbl"><thead><tr><th>#</th>${th('name', 'Giáo viên', '', 'Sắp xếp theo tên')}${th('group', 'Tổ')}${th('obs', 'Lượt đi dự', 'r', 'Số phiếu đã nộp khi đi dự giờ')}${th('tau', 'Tiết được dự', 'r')}${th('avg', 'Điểm TB cá nhân', 'r', 'Chỉ tính từ các tiết được dự')}${th('last', 'Hoạt động gần nhất')}</tr></thead><tbody id="lkBody"></tbody></table></div></div>`;
+    <div class="tbl-wrap"><table class="lk-tbl"><thead><tr><th>#</th>${th('name', 'Giáo viên', '', 'Sắp xếp theo tên')}${th('group', 'Tổ')}${th('obs', 'Lượt đi dự', 'r', 'Số phiếu đã nộp khi đi dự giờ')}${th('tau', 'Tiết được dự', 'r', 'Số tiết thực tế được dự giờ – nhiều người cùng dự một tiết vẫn tính 1 tiết')}${th('avg', 'Điểm TB cá nhân', 'r', 'Chỉ tính từ các phiếu của tiết được dự')}${th('last', 'Hoạt động gần nhất')}</tr></thead><tbody id="lkBody"></tbody></table></div></div>`;
   fillPeopleTable(c);
   $('#expP')?.addEventListener('click', () => {
     const rows = peopleRows(c);
-    downloadCSV(`tong-hop-giao-vien_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [['Giáo viên', 'Mã', 'Tổ', 'Lượt đi dự', 'Tiết được dự', 'Điểm TB cá nhân', 'Xếp loại', 'Hoạt động gần nhất'],
-      ...rows.map(x => [x.q.name, x.q.ma || '', x.q.group, x.obs.length, x.tau.length, csvNum2(x.avg), x.avg != null ? LVMAP[levelOf(x.avg)].name : '', x.last ? fmtD(x.last) : ''])]);
+    downloadCSV(`tong-hop-giao-vien_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [['Giáo viên', 'Mã', 'Tổ', 'Lượt đi dự', 'Tiết được dự', 'Số phiếu (tiết được dự)', 'Điểm TB cá nhân', 'Xếp loại', 'Hoạt động gần nhất'],
+      ...rows.map(x => [x.q.name, x.q.ma || '', x.q.group, x.obs.length, x.tauN, x.tau.length, csvNum2(x.avg), x.avg != null ? LVMAP[levelOf(x.avg)].name : '', x.last ? fmtD(x.last) : ''])]);
   });
 }
 function renderPerson(v, q, c) {
-  const R = c.R, { obs, tau, avg, lv } = personPeriod(q, R);
+  const R = c.R, { obs, tau, tauN, avg, lv } = personPeriod(q, R);
   const inR = r => r.day >= R.a && r.day <= R.b;
   const pool = S.records.filter(inR), B = agg(pool), cmp = S.cmpLabel;
   // Mặt bằng tham gia của tổ (cùng tổ, trong phạm vi): TB lượt đi dự / tiết được dự mỗi GV.
   const peers = peopleScope(R).filter(x => x.group === q.group); // mặt bằng tổ – không phụ thuộc bộ lọc Tổ đang chọn
   const peerAvg = f => (peers.length > 1 ? peers.reduce((m, x) => m + f(x), 0) / peers.length : null);
-  const pO = peerAvg(x => x.observed.filter(inR).length), pT = peerAvg(x => x.taught.filter(inR).length);
+  const pO = peerAvg(x => x.observed.filter(inR).length), pT = peerAvg(x => nLes(x.taught.filter(inR)));
   const crit = tau[0]?.crit?.length ? tau[0].crit : S.crit;
   const myC = critStats(tau, crit), allC = critStats(pool, crit);
   const domMe = [1, 2, 3, 4, 5].map(dd => domAvg(tau, dd)), domAll = [1, 2, 3, 4, 5].map(dd => domAvg(pool, dd));
@@ -2649,7 +2693,7 @@ function renderPerson(v, q, c) {
     <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.obs}</i><div>Vai trò: người đi dự giờ<span>Mức độ tham gia – số phiếu đã nộp</span></div></div>
       <div class="lk-big">${nf0.format(obs.length)}<small>lượt</small></div><div class="lk-sub">${sub(pO, 'lượt')}</div><div class="chart" id="lkObsM"></div></div>
     <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.tau}</i><div>Vai trò: người được dự giờ<span>Chất lượng giảng dạy – số tiết được dự</span></div></div>
-      <div class="lk-big">${nf0.format(tau.length)}<small>tiết</small></div><div class="lk-sub">${sub(pT, 'tiết')}</div><div class="chart" id="lkTauM"></div></div>
+      <div class="lk-big">${nf0.format(tauN)}<small>tiết${tau.length !== tauN ? ` · ${nf0.format(tau.length)} phiếu` : ''}</small></div><div class="lk-sub">${sub(pT, 'tiết')}</div><div class="chart" id="lkTauM"></div></div>
     <div class="card s4 lk-score"><div class="lk-role"><i>${ROLE_ICON.star}</i><div>Điểm trung bình cá nhân<span>Chỉ tính từ các tiết được dự giờ</span></div></div>
       ${avg != null ? `<div class="lk-big">${f2(avg)}<small>/ 5</small></div><div class="lk-sub">${lvChip(levelOf(avg))} &nbsp;TB ${esc(cmp)}: <b>${f2(B.avg)}</b> (${signed(avg - B.avg)})</div>${stackLv(lv, tau.length, 10)}<div class="lk-sub" style="margin-top:8px">${LEVELS.map(l => `${l.name} ${lv[l.key]}`).join(' · ')}</div>`
         : `<div class="lk-big">–</div><div class="lk-empty"><b>Chưa có tiết được dự giờ trong kỳ.</b> Điểm cá nhân chỉ tính từ các tiết giáo viên được dự – các phiếu giáo viên chấm khi đi dự giờ (${nf0.format(obs.length)} lượt) không tính vào điểm cá nhân.</div>`}</div>
@@ -2659,12 +2703,12 @@ function renderPerson(v, q, c) {
       <div class="lk-dom"><span class="h">Lĩnh vực</span><span class="h n">Cá nhân</span><span class="h n">TB ${esc(cmp)}</span>${[1, 2, 3, 4, 5].map((dd, i) => `<span>${ROMAN[dd]}. ${esc(DOMAINS[dd])}</span><span class="n"><b>${f2(domMe[i])}</b></span><span class="n">${f2(domAll[i])}</span>`).join('')}</div>` : ''}</div>
     <div class="card s7"><div class="card-hd"><div><h2>Điểm từng tiêu chí</h2><p>Chấm tròn đặc: cá nhân · vòng tròn rỗng: TB ${esc(cmp)} · số nhỏ: chênh lệch</p></div></div>
       ${tau.length ? `<div class="dots">${critRows}<div class="dot-axis"><span></span><div class="ax">${[3, 3.5, 4, 4.5, 5].map(x => `<span style="left:${xp(x)}%">${nf1.format(x)}</span>`).join('')}</div><span></span></div></div>` : emptyHTML('Chưa có tiết được dự giờ trong kỳ – chưa có điểm theo tiêu chí.')}</div>
-    <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các tiết đi dự giờ (${nf0.format(obs.length)})</h2><p>Phiếu giáo viên đã chấm khi dự giờ đồng nghiệp · bấm một dòng để xem phiếu</p></div></div>${table(obs, 'obs')}</div>
-    <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các tiết được dự giờ (${nf0.format(tau.length)})</h2><p>Tiết giáo viên được dự · bấm một dòng để xem phiếu</p></div></div>${table(tau, 'tau')}</div>
+    <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các lượt đi dự giờ (${nf0.format(obs.length)} phiếu)</h2><p>Phiếu giáo viên đã chấm khi dự giờ đồng nghiệp · bấm một dòng để xem phiếu</p></div></div>${table(obs, 'obs')}</div>
+    <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các tiết được dự giờ (${tpTxt(tauN, tau.length)})</h2><p>Mỗi dòng là một phiếu – tiết có nhiều người dự sẽ có nhiều dòng · bấm một dòng để xem phiếu</p></div></div>${table(tau, 'tau')}</div>
   </div>`;
   if (obs.length) columnChart($('#lkObsM'), monthPts(obs, R, 'lượt đi dự'), { height: 170, aria: 'Số lượt đi dự giờ theo tháng' });
   else $('#lkObsM').innerHTML = emptyHTML('Chưa đi dự giờ tiết nào trong kỳ đang chọn.');
-  if (tau.length) columnChart($('#lkTauM'), monthPts(tau, R, 'tiết được dự'), { height: 170, aria: 'Số tiết được dự giờ theo tháng' });
+  if (tau.length) columnChart($('#lkTauM'), monthPts(tau, R, 'tiết được dự', nLes), { height: 170, aria: 'Số tiết được dự giờ theo tháng' });
   else $('#lkTauM').innerHTML = emptyHTML('Chưa có tiết được dự giờ trong kỳ đang chọn.');
   radarChart($('#lkRadar'), [1, 2, 3, 4, 5].map(dd => ({ label: ROMAN[dd] + '. ' + DOMAINS[dd].split(' ').slice(0, 2).join(' '), tip: `${ROMAN[dd]}. ${DOMAINS[dd]}` })),
     tau.length ? [{ label: `TB ${cmp}`, vals: domAll, color: 'var(--muted)', dashed: true }, { label: 'Cá nhân', vals: domMe, color: 'var(--series)', fill: true }] : []);
@@ -2704,22 +2748,23 @@ function renderCoverage(c) {
   // Lịch thứ × tiết
   const perKeys = [...new Set(c.cur.map(r => r.period))].sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99) || a.localeCompare(b, 'vi'));
   const wdays = [1, 2, 3, 4, 5, 6, 0].filter(w => w !== 0 || c.cur.some(r => r.day.getDay() === 0));
-  const hm = new Map(); c.cur.forEach(r => { const kk = r.day.getDay() + '|' + r.period; hm.set(kk, (hm.get(kk) || 0) + 1); });
+  const hmS = new Map(); c.cur.forEach(r => { const kk = r.day.getDay() + '|' + r.period; if (!hmS.has(kk)) hmS.set(kk, new Set()); hmS.get(kk).add(r.lk); });
+  const hm = new Map([...hmS].map(([kk, st]) => [kk, st.size])), hmP = new Map(); c.cur.forEach(r => { const kk = r.day.getDay() + '|' + r.period; hmP.set(kk, (hmP.get(kk) || 0) + 1); });
   const hmMax = Math.max(1, ...hm.values());
 
   v.innerHTML = `<div class="grid">
     <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo tổ</h2><p>Số GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (theo sheet DS Nhân sự)${offTeach || movedTeach ? ` · ${offNote(offTeach, movedTeach)}` : ''}</p></div></div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : `<div class="cov-row" style="border-bottom:1px solid var(--line);padding-bottom:10px"><div class="tn">${esc(S.covLabel)}</div><div class="track"><div class="fill" style="width:${pctN(cov.done, cov.total)}%;background:var(--acc-bar)"></div></div><div class="vv"><b>${pct(cov.done, cov.total)}</b> · ${cov.done}/${cov.total}</div></div>` +
       (cov.groups.length === 1 && cov.groups[0].total === cov.total ? [] : cov.groups).map(g => `<div class="cov-row" data-tip="${esc(`<b>${esc(g.group)}</b><br>Đã dự: ${g.done} GV · Chưa dự: ${g.total - g.done} GV${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group)) ? `<br><span class='tm'>${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group))}</span>` : ''}`)}"><div>${esc(g.group)}</div><div class="track"><div class="fill" style="width:${pctN(g.done, g.total)}%"></div></div><div class="vv"><b>${pct(g.done, g.total)}</b> · ${g.done}/${g.total}</div></div>`).join('')}</div>
-    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số tiết trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
+    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
       ${bghRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Thành viên BGH</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r">Điểm TB đã chấm</th><th>Gần nhất</th></tr></thead><tbody>${bghRows.map(b => `<tr${b.gone ? ' class="gone"' : ''}><td><div class="tn">${esc(b.name)}</div><div class="ts">${esc(b.role)}${b.gone ? ` · <b>${b.moved ? 'đã chuyển cấp' : 'đã nghỉ'}</b>` : ''}</div></td><td class="r num score">${b.p}</td><td class="r num">${b.week}</td><td class="r num">${b.today}</td><td class="r num">${f2(b.avg)}</td><td class="num">${b.last ? fmtD(b.last.day) : '<span class="ts">Chưa dự</span>'}</td></tr>`).join('')}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
     <div class="card s7"><div class="card-hd"><div><h2>Giáo viên chưa được dự giờ trong kỳ</h2><p>${S.staffOk ? `${nf0.format(cov.total - cov.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}` : ''}</p></div>${S.staffOk && cov.total - cov.done ? `<div class="act"><button class="btn" id="expMiss">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
       cov.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4>${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>
-    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
-      ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} tiết · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> tiết</div></div>`).join('') : emptyHTML()}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn</p></div></div>
-      ${c.cur.length ? `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${perKeys.map(p => `<th class="c">${esc(p.replace('Tiết ', 'T'))}</th>`).join('')}<th class="c">Tổng</th></tr></thead><tbody>${wdays.map(w => { const tot = perKeys.reduce((s, p) => s + (hm.get(w + '|' + p) || 0), 0); return `<tr><td class="rh">${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]}</td>${perKeys.map(p => { const n = hm.get(w + '|' + p) || 0; if (!n) return '<td class="na">·</td>'; const col = seqColor(n / hmMax); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]} · ${esc(p)}</b><br>${n} tiết`)}">${n}</td>`; }).join('')}<td class="c score">${tot}</td></tr>`; }).join('')}</tbody></table></div>` : emptyHTML()}</div>
+    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
+      ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu đã nộp) · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`).join('') : emptyHTML()}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự (nhiều người cùng dự một tiết tính 1 tiết) theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn</p></div></div>
+      ${c.cur.length ? `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${perKeys.map(p => `<th class="c">${esc(p.replace('Tiết ', 'T'))}</th>`).join('')}<th class="c">Tổng</th></tr></thead><tbody>${wdays.map(w => { const tot = perKeys.reduce((s, p) => s + (hm.get(w + '|' + p) || 0), 0); return `<tr><td class="rh">${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]}</td>${perKeys.map(p => { const n = hm.get(w + '|' + p) || 0; if (!n) return '<td class="na">·</td>'; const col = seqColor(n / hmMax); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]} · ${esc(p)}</b><br>${tpTxt(n, hmP.get(w + '|' + p) || 0)}`)}">${n}</td>`; }).join('')}<td class="c score">${tot}</td></tr>`; }).join('')}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;
   $('#expMiss')?.addEventListener('click', () => downloadCSV(`gv-chua-du-gio_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [['Tổ', 'Giáo viên', 'Chức danh'], ...cov.groups.flatMap(g => g.missing.map(s => [g.group, s.name, s.role]))]));
 }
@@ -2768,7 +2813,7 @@ function multiLine(el, series, xs, { height = 250, aria = '' } = {}) {
   if (tg > lo) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(tg)}" y2="${Y(tg)}" stroke="var(--lv-tot)" stroke-dasharray="4 4" stroke-width="1"/>`;
   const half = n === 1 ? iw / 2 : iw / (n - 1) / 2;
   xs.forEach((x, i) => {
-    const rows = series.filter(se => se.vals[i] != null).map(se => `${GLYPH[se.shape] || '●'} ${esc(se.label)}: <b>${f2(se.vals[i])}</b> · ${nf0.format(se.ns[i])} tiết`);
+    const rows = series.filter(se => se.vals[i] != null).map(se => `${GLYPH[se.shape] || '●'} ${esc(se.label)}: <b>${f2(se.vals[i])}</b> · ${nf0.format(se.ns[i])} phiếu`);
     s += `<g class="pt" data-tip="${esc(`<b>${esc(x.tl)}</b><br>${rows.length ? rows.join('<br>') : 'Không có phiếu'}`)}"><rect x="${X(i) - half}" y="${m.t}" width="${half * 2}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}"/></g>`;
     if ((i % k === 0 && n - 1 - i >= k) || i === n - 1) s += `<text class="tick" x="${X(i)}" y="${H - 8}" text-anchor="${n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'}">${esc(x.label)}</text>`;
   });
@@ -2841,14 +2886,14 @@ function renderSchool(c) {
   const mini = (lb, val, em = '') => `<div><span>${lb}</span><b>${val}</b>${em ? `<em>${em}</em>` : ''}</div>`;
   const dots = `<span class="ld3" aria-hidden="true">${CAPS.map(cp => capDot(cp)).join('')}</span>`;
   const allCard = `<div class="card lvc all"><div class="lvc-hd"><div class="lvc-nm">${dots}Toàn trường</div><span class="ts">${live.length}/${CAPS.length} cấp có dữ liệu</span></div>
-    <div><div class="big num">${nf0.format(A.n)}<small>tiết đã dự</small></div><div class="sub">${(B && deltaHTML(A.n, B.n)) || esc(PERIOD_LABEL[S.f.period])}</div></div>
+    <div><div class="big num">${nf0.format(A.nl)}<small>tiết đã dự</small></div><div class="sub">${subTP(A.n, B && deltaHTML(A.nl, B.nl), esc(PERIOD_LABEL[S.f.period]))}</div></div>
     <div class="mini">${mini('Điểm TB', A.avg != null ? f2(A.avg) : '–')}${mini('Tỷ lệ Tốt', A.n ? pct(A.lv.tot, A.n) : '–')}${mini('GV được dự', covT ? `${nf0.format(covD)}/${nf0.format(covT)}` : '–', covT ? pct(covD, covT) : '')}${mini('Lượt BGH dự', nf0.format(bghN), A.n ? pct(bghN, A.n) : '')}</div>
     ${A.n ? stackLv(A.lv, A.n, 8) : ''}</div>`;
   const lvCard = l => {
     if (l.state !== 'ready') return `<div class="card lvc off" style="--lb:var(--b-${l.cap})"><div class="lvc-hd"><div class="lvc-nm">${capDot(l.cap)}${esc(l.label)}</div></div>
       <div class="offtx"><b>${l.state === 'disabled' ? 'Chưa kết nối dữ liệu' : 'Chưa có dữ liệu'}</b>${l.state === 'disabled' ? `Chưa khai báo Google Sheet dự giờ của cấp ${esc(l.label)}. Dữ liệu sẽ tự hiển thị khi được kết nối.` : 'Phạm vi dữ liệu của cấp này chưa được đồng bộ lên hệ thống.'}</div></div>`;
     return `<div class="card lvc" style="--lb:var(--b-${l.cap})"><div class="lvc-hd"><div class="lvc-nm">${capDot(l.cap)}${esc(l.label)}</div><button class="golink" type="button" data-goview="L_${l.cap}">Xem chi tiết ›</button></div>
-      <div><div class="big num">${nf0.format(l.A.n)}<small>tiết đã dự</small></div><div class="sub">${(l.B && deltaHTML(l.A.n, l.B.n)) || `${nf0.format(l.nT)} GV được dự giờ`}</div></div>
+      <div><div class="big num">${nf0.format(l.A.nl)}<small>tiết đã dự</small></div><div class="sub">${subTP(l.A.n, l.B && deltaHTML(l.A.nl, l.B.nl), `${nf0.format(l.nT)} GV được dự giờ`)}</div></div>
       <div class="mini">${mini('Điểm TB', l.A.avg != null ? f2(l.A.avg) : '–')}${mini('Tỷ lệ Tốt', l.A.n ? pct(l.A.lv.tot, l.A.n) : '–')}${mini('GV được dự', l.cov.total ? `${nf0.format(l.cov.done)}/${nf0.format(l.cov.total)}` : nf0.format(l.nT), l.cov.total ? pct(l.cov.done, l.cov.total) : '')}${mini('Lượt BGH dự', nf0.format(l.bgh.length), l.A.n ? pct(l.bgh.length, l.A.n) : '')}</div>
       ${l.A.n ? stackLv(l.A.lv, l.A.n, 8) : '<div class="ts">Chưa có phiếu trong kỳ đang lọc.</div>'}</div>`;
   };
@@ -2856,9 +2901,9 @@ function renderSchool(c) {
   // Chuỗi thời gian theo cấp
   const TB = timeBuckets(c.R), idx = new Map(TB.xs.map((x, i) => [x.k, i]));
   const ser = live.map(l => {
-    const cnt = TB.xs.map(() => 0), sum = TB.xs.map(() => 0);
-    l.cur.forEach(r => { const i = idx.get(TB.key(r)); if (i == null) return; cnt[i]++; sum[i] += r.avg; });
-    return { l, cnt, avg: cnt.map((n, i) => (n ? sum[i] / n : null)) };
+    const cnt = TB.xs.map(() => 0), sum = TB.xs.map(() => 0), les = TB.xs.map(() => new Set()); // cnt: phiếu (điểm TB) · les: tiết thực tế
+    l.cur.forEach(r => { const i = idx.get(TB.key(r)); if (i == null) return; cnt[i]++; sum[i] += r.avg; les[i].add(r.lk); });
+    return { l, cnt, nl: les.map(x => x.size), avg: cnt.map((n, i) => (n ? sum[i] / n : null)) };
   });
 
   // Bản đồ nhiệt tiêu chí × cấp
@@ -2870,7 +2915,7 @@ function renderSchool(c) {
   const domCnt = [1, 2, 3, 4, 5].map(d => crit0.filter(k => k.d === d).length);
   const heat = rowsH.length ? `<div class="tbl-wrap"><table class="heat wide"><thead><tr><th></th>${[1, 2, 3, 4, 5].map((d, i) => domCnt[i] ? `<th class="dh" colspan="${domCnt[i]}" title="${esc(DOMAINS[d])}">${ROMAN[d]}. ${esc(DOMAINS[d])}</th>` : '').join('')}<th></th></tr>
       <tr><th></th>${crit0.map(k => `<th class="c" title="${esc(k.code + '. ' + k.full)}">${esc(k.code)}</th>`).join('')}<th class="c">TB</th></tr></thead><tbody>
-      ${rowsH.map(r => `<tr><td class="rh"><span class="tt">${capDot(r.l.cap)}${esc(r.l.label)}</span><small>${nf0.format(r.l.A.n)} tiết</small></td>${crit0.map(k => { const x = r.m.get(k.code); if (!x || x.avg == null) return '<td class="na">–</td>'; const col = seqColor(hhi > hlo ? (x.avg - hlo) / (hhi - hlo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(r.l.label)} · ${k.code}</b> ${esc(k.short)}<br>TB ${f2(x.avg)} · ${nf0.format(x.n)} phiếu · ${pct(x.b.s5, x.n)} đạt 5 điểm`)}">${f2(x.avg)}</td>`; }).join('')}<td class="c score">${f2(r.l.A.avg)}</td></tr>`).join('')}
+      ${rowsH.map(r => `<tr><td class="rh"><span class="tt">${capDot(r.l.cap)}${esc(r.l.label)}</span><small>${tpTxt(r.l.A.nl, r.l.A.n)}</small></td>${crit0.map(k => { const x = r.m.get(k.code); if (!x || x.avg == null) return '<td class="na">–</td>'; const col = seqColor(hhi > hlo ? (x.avg - hlo) / (hhi - hlo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(r.l.label)} · ${k.code}</b> ${esc(k.short)}<br>TB ${f2(x.avg)} · ${nf0.format(x.n)} phiếu · ${pct(x.b.s5, x.n)} đạt 5 điểm`)}">${f2(x.avg)}</td>`; }).join('')}<td class="c score">${f2(r.l.A.avg)}</td></tr>`).join('')}
       ${rowsH.length > 1 ? `<tr class="sep"><td colspan="${crit0.length + 2}"></td></tr><tr><td class="rh">Chênh lệch<small>cao – thấp</small></td>${crit0.map(k => { const vs = rowsH.map(r => ({ l: r.l, v: r.m.get(k.code)?.avg })).filter(x => x.v != null); if (vs.length < 2) return '<td class="gap">–</td>'; vs.sort((a, b) => b.v - a.v); const g = vs[0].v - vs[vs.length - 1].v; return `<td class="gap${g >= 0.3 ? ' hi' : ''}" data-tip="${esc(`<b>${k.code}</b> ${esc(k.short)}<br>Cao nhất: ${esc(vs[0].l.label)} ${f2(vs[0].v)}<br>Thấp nhất: ${esc(vs[vs.length - 1].l.label)} ${f2(vs[vs.length - 1].v)}`)}">${nf2.format(g)}</td>`; }).join('')}<td></td></tr>` : ''}
       </tbody></table></div><div class="scale"><span>${f2(hlo)}</span><span class="g" style="background:linear-gradient(90deg,${seqColor(0).bg},${seqColor(.5).bg},${seqColor(1).bg})"></span><span>${f2(hhi)}</span><span style="margin-left:8px">Chênh lệch tô <b style="color:var(--down)">đỏ</b> khi các cấp lệch nhau ≥ 0,30 điểm</span></div>` : emptyHTML();
 
@@ -2900,13 +2945,15 @@ function renderSchool(c) {
   }).join('');
 
   // Tổ chuyên môn của cả ba cấp
-  const toRows = live.filter(l => l.cur.length).map(l => {
-    const covMap = new Map(l.cov.groups.map(g => [g.group, g])), o = ordFor(l.cap);
-    const groups = [...groupBy(l.cur, 'tg')].sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0], 'vi'));
-    return `<tr class="grp-row"><td colspan="5"><span class="tt">${capDot(l.cap)}${esc(l.label)}</span><small>${nf0.format(l.A.n)} tiết · ${groups.length} tổ</small></td></tr>` + groups.map(([g, list]) => {
-      const a = agg(list), cg = covMap.get(g), nT = new Set(list.map(r => r.tk)).size;
-      return `<tr class="click" data-goview="L_${l.cap}" data-grp="${esc(g)}"><td class="tn">${esc(g)}</td><td class="r num">${nf0.format(a.n)}</td><td class="r num">${cg ? `${cg.done}/${cg.total}` : nT}</td><td><div class="inbar" style="--series:var(--c-${l.cap})"><div class="track"><div class="fill" style="width:${a.avg / 5 * 100}%"></div></div><span class="score">${f2(a.avg)}</span></div></td><td>${stackLv(a.lv, a.n, 10)}</td></tr>`;
-    }).join('');
+  // Lượt đi dự: phiếu GV trong tổ nộp khi đi dự giờ ở cấp đó (tổ người dự ghi trên phiếu), cùng kỳ và bộ lọc.
+  const obsAll = obsFiltered(c.R);
+  const toRows = live.map(l => {
+    const covMap = new Map(l.cov.groups.map(g => [g.group, g]));
+    const rows = toTable(l.cur, obsAll.filter(r => r.cap === l.cap), new Set(l.staff.teach.map(x => x.group)), ordFor(l.cap));
+    if (!rows.length) return '';
+    const nObsL = rows.reduce((s, x) => s + x.nObs, 0); // = tổng cột “Lượt đi dự”
+    return `<tr class="grp-row"><td colspan="7"><span class="tt">${capDot(l.cap)}${esc(l.label)}</span><small>${tpTxt(l.A.nl, l.A.n)} · ${nf0.format(nObsL)} lượt đi dự · ${rows.length} tổ</small></td></tr>` +
+      rows.map(x => { const cg = covMap.get(x.g); return toRowHTML(x, `data-goview="L_${l.cap}" data-grp="${esc(x.g)}"`, `data-goview="L_${l.cap}" data-gotab="observers" data-grp="${esc(x.g)}"`, cg ? `${cg.done}/${cg.total}` : x.nT, `var(--c-${l.cap})`); }).join('');
   }).join('');
 
   const unit = TB.unit;
@@ -2919,12 +2966,12 @@ function renderSchool(c) {
     <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo cấp</h2><p>GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (sheet DS Nhân sự của từng cấp)${offT.length || movedT.length ? ` · <b>không tính ${[offT.length ? `nhân sự đã nghỉ</b> (${offTxt(offT)})` : '', movedT.length ? `nhân sự đã chuyển cấp</b> (${offTxt(movedT)})` : ''].filter(Boolean).join(' <b>và ')}` : ''}</p></div></div>${covRows}${missTxt ? `<p class="bench-note">GV chưa được dự giờ trong kỳ – ${missTxt}</p>` : ''}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ theo cấp</h2><p>Lượt dự trong kỳ đang lọc · tuần này · hôm nay · bấm một dòng để xem chi tiết${offB.length || movedB.length ? ` · danh sách BGH không gồm thành viên ${[offB.length ? `đã nghỉ (${offTxt(offB)})` : '', movedB.length ? `đã chuyển cấp (${offTxt(movedB)})` : ''].filter(Boolean).join(' và ')}` : ''}</p></div></div>
       ${bghRows ? `<div class="tbl-wrap"><table><thead><tr><th>Cấp</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r" title="Thành viên BGH đang công tác đã dự ít nhất 1 tiết trong kỳ / số thành viên BGH đang công tác (không tính người đã nghỉ / chuyển cấp)">Thành viên đã dự</th><th class="r" title="Tỷ lệ phiếu do BGH thực hiện">Tỷ trọng</th><th class="r">Điểm TB đã chấm</th></tr></thead><tbody>${bghRows}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Tổ chuyên môn của các cấp</h2><p>Tổ của giáo viên dạy · bấm một dòng để mở dashboard của cấp đó, lọc sẵn theo tổ</p></div></div>
-      ${toRows ? `<div class="tbl-wrap"><table><thead><tr><th>Tổ</th><th class="r">Số tiết</th><th class="r">GV được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr></thead><tbody>${toRows}</tbody></table></div>` : emptyHTML()}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Tổ chuyên môn của các cấp</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đã nộp khi đi dự giờ · bấm một dòng để mở dashboard của cấp đó, lọc sẵn theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p></div></div>
+      ${toRows ? `<div class="tbl-wrap"><table><thead>${TO_HEAD}</thead><tbody>${toRows}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;
 
-  smallMultiples($('#chSm'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], note: `${nf0.format(se.l.A.n)} tiết · cao nhất ${nf0.format(Math.max(0, ...se.cnt))}/${unit}`,
-    pts: se.cnt.map((n, i) => ({ v: n, tip: `<b>${esc(se.l.label)} · ${esc(TB.xs[i].tl)}</b><br>${nf0.format(n)} tiết${se.avg[i] != null ? ' · TB ' + f2(se.avg[i]) : ''}` })) })), TB.xs);
+  smallMultiples($('#chSm'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], note: `${nf0.format(se.l.A.nl)} tiết · cao nhất ${nf0.format(Math.max(0, ...se.nl))}/${unit}`,
+    pts: se.nl.map((n, i) => ({ v: n, tip: `<b>${esc(se.l.label)} · ${esc(TB.xs[i].tl)}</b><br>${tpTxt(n, se.cnt[i])}${se.avg[i] != null ? ' · TB ' + f2(se.avg[i]) : ''}` })) })), TB.xs);
   multiLine($('#chMl'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], vals: se.avg, ns: se.cnt })), TB.xs, { aria: 'Điểm trung bình theo thời gian của từng cấp' });
 }
 
@@ -2945,7 +2992,7 @@ function renderMe(c) {
   const A = agg(t), B = tp && tp.length ? agg(tp) : null;
   // So sánh theo TỪNG cấp: tiết ở cấp nào so với số liệu đối sánh của cấp đó. Tiết trong kỳ thuộc nhiều cấp → nút chọn cấp.
   const base0 = t.length ? t : tAll;
-  const capN = cp => base0.filter(r => r.cap === cp).length;
+  const capN = cp => nLes(base0.filter(r => r.cap === cp)); // số tiết thực tế ở cấp đó
   const capsT = [...new Set(base0.map(r => r.cap))].filter(cp => CAPS.includes(cp)).sort((a, b) => capN(b) - capN(a) || CAPS.indexOf(a) - CAPS.indexOf(b));
   const bcap = capsT.includes(S.meCap) ? S.meCap : capsT[0] || P.primary;
   const multiT = capsT.length > 1;
@@ -2993,22 +3040,22 @@ function renderMe(c) {
 
   v.innerHTML = `${hero}${capSw ? `<div class="me-capbar"><span>So sánh với số liệu đối sánh của cấp:</span>${capSw}</div>` : ''}
   <div class="kpis k5">
-    ${kpi(ICON.doc, 'Tiết được dự giờ', nf0.format(A.n), (B && deltaHTML(A.n, B.n)) || `Tổng cộng: <b>${nf0.format(tAll.length)}</b> tiết`, true)}
+    ${kpi(ICON.doc, 'Tiết được dự giờ', nf0.format(A.nl), subTP(A.n, B && deltaHTML(A.nl, B.nl), `tổng cộng <b>${nf0.format(nLes(tAll))}</b> tiết`), true)}
     ${kpi(ICON.star, 'Điểm trung bình', A.avg != null ? f2(A.avg) + '<small>/5</small>' : '–', benchAvg || (CFG.SHOW_TOTAL && A.n ? `≈ ${nf1.format(A.total)}/${Math.round(A.max)} điểm mỗi phiếu` : ''))}
     ${kpi(ICON.award, 'Xếp loại trung bình', myLv ? lvChip(myLv) : '–', A.n ? LEVELS.map(l => `<span style="white-space:nowrap">${l.name} ${A.lv[l.key]}</span>`).join(' · ') : 'Chưa có tiết trong kỳ')}
-    ${kpi(ICON.check, 'Tỷ lệ giờ dạy Tốt', A.n ? nf0.format(Math.round(pctN(A.lv.tot, A.n))) + '<small>%</small>' : '–', bTot != null ? `${esc(bTotB === bT ? tName : lName)}: <b>${bTot}</b>` : (A.n ? `${A.lv.tot}/${A.n} tiết` : ''))}
+    ${kpi(ICON.check, 'Tỷ lệ giờ dạy Tốt', A.n ? nf0.format(Math.round(pctN(A.lv.tot, A.n))) + '<small>%</small>' : '–', bTot != null ? `${esc(bTotB === bT ? tName : lName)}: <b>${bTot}</b>` : (A.n ? `${A.lv.tot}/${A.n} phiếu` : ''))}
     ${kpi(ICON.eye, 'Phiếu tôi đã dự', nf0.format(o.length), `Tuần này: <b>${nf0.format(oWeek)}</b> · tổng ${nf0.format(oAll)}`)}
   </div>
   <div class="grid" style="margin-top:16px">
-    <div class="card s7"><div class="card-hd"><div><h2>Điểm các tiết được dự</h2><p>Theo thứ tự thời gian · nét đứt xám là TB ${esc(tName)} (ẩn danh)</p></div></div><div class="chart" id="chMe"></div></div>
+    <div class="card s7"><div class="card-hd"><div><h2>Điểm các tiết được dự</h2><p>Theo thứ tự thời gian · mỗi điểm là một phiếu · nét đứt xám là TB ${esc(tName)} (ẩn danh)</p></div></div><div class="chart" id="chMe"></div></div>
     <div class="card s5"><div class="card-hd"><div><h2>So sánh theo lĩnh vực</h2><p>${noTaught ? 'Chưa có tiết được dự giờ – chỉ hiện mức đối sánh' : `${tC.length ? 'Trong kỳ đang lọc' : 'Toàn bộ tiết được dự (kỳ đang lọc chưa có tiết)'}${multiT ? ` · các tiết ở cấp ${esc(capLabel(bcap))}` : ''}`}</p></div></div>
       <div class="legend" style="margin-bottom:8px"><span style="--c:var(--series)" class="lg-c">Của tôi</span>${bT ? `<span class="lg-ring">TB ${esc(tName)}</span>` : ''}${bL ? `<span class="lg-sq">TB ${esc(lName)}</span>` : ''}</div>
       <div class="dots">${domRows}<div class="dot-axis"><span></span><div class="ax">${ticks.map(x => `<span style="left:${xp(x)}%">${nf1.format(x)}</span>`).join('')}</div><span></span></div></div>
-      <p class="bench-note">${bT || bL ? `Số liệu đối sánh là điểm trung bình ẩn danh${bT ? ` của ${esc(tName)} (${nf0.format(bT.n)} tiết)` : ''}${bL ? `${bT ? ' và' : ''} toàn cấp ${esc(lName)} (${nf0.format(bL.n)} tiết)` : ''}${when ? ` – ${esc(when)}` : ''}. ${(bT || bL)?.coarse ? 'Số liệu được làm tròn và chỉ cập nhật khi tổ/cấp có thêm đủ phiếu mới; ' : ''}không hiển thị phiếu của giáo viên khác.` : 'Chưa có số liệu đối sánh của tổ / cấp.'}${toSupp ? ` ${esc(toSupp.label || 'Tổ')} có dưới 3 giáo viên hoặc dưới 5 tiết được dự giờ nên điểm TB tổ chưa được công bố (bảo vệ dữ liệu cá nhân).` : ''}</p></div>
+      <p class="bench-note">${bT || bL ? `Số liệu đối sánh là điểm trung bình ẩn danh${bT ? ` của ${esc(tName)} (${nf0.format(bT.n)} phiếu)` : ''}${bL ? `${bT ? ' và' : ''} toàn cấp ${esc(lName)} (${nf0.format(bL.n)} phiếu)` : ''}${when ? ` – ${esc(when)}` : ''}. ${(bT || bL)?.coarse ? 'Số liệu được làm tròn và chỉ cập nhật khi tổ/cấp có thêm đủ phiếu mới; ' : ''}không hiển thị phiếu của giáo viên khác.` : 'Chưa có số liệu đối sánh của tổ / cấp.'}${toSupp ? ` ${esc(toSupp.label || 'Tổ')} có dưới 3 giáo viên được dự giờ hoặc dưới 5 phiếu đánh giá nên điểm TB tổ chưa được công bố (bảo vệ dữ liệu cá nhân).` : ''}</p></div>
     <div class="card s6"><div class="card-hd"><div><h2>Điểm mạnh</h2><p>Tiêu chí cao hơn ${esc(refLb)} nhiều nhất</p></div></div>${noTaught ? emptyHTML('Chưa có tiết được dự giờ để so sánh.') : strong.length ? `<div class="weak-list">${strong.map(k => item(k, true)).join('')}</div>` : emptyHTML('Chưa có tiêu chí nào cao hơn mức đối sánh.')}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Cần cải thiện</h2><p>Tiêu chí thấp hơn ${esc(refLb)} nhiều nhất</p></div></div>${noTaught ? emptyHTML('Chưa có tiết được dự giờ để so sánh.') : weak.length ? `<div class="weak-list">${weak.map(k => item(k, false)).join('')}</div>` : `<div class="allgood">${ICON.check}Không có tiêu chí nào thấp hơn mức đối sánh.</div>`}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Các tiết tôi được dự giờ</h2><p>${nf0.format(t.length)} tiết trong kỳ · nhận xét đầy đủ của người dự · bấm để xem điểm từng tiêu chí</p></div>${t.length ? `<div class="act"><button class="btn" id="expMeT">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
-      ${les ? `<div class="les-list">${les}</div>${lesAll.length > LES_N ? `<div class="more"><button class="btn" type="button" id="meMore">${S.meAll ? 'Thu gọn' : `Xem tất cả ${nf0.format(lesAll.length)} tiết`}</button></div>` : ''}` : emptyHTML('Chưa có tiết nào của thầy/cô được dự giờ trong kỳ này.')}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Các tiết tôi được dự giờ</h2><p>${tpTxt(nLes(t), t.length)} trong kỳ · mỗi phiếu kèm nhận xét đầy đủ của người dự · bấm để xem điểm từng tiêu chí</p></div>${t.length ? `<div class="act"><button class="btn" id="expMeT">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
+      ${les ? `<div class="les-list">${les}</div>${lesAll.length > LES_N ? `<div class="more"><button class="btn" type="button" id="meMore">${S.meAll ? 'Thu gọn' : `Xem tất cả ${nf0.format(lesAll.length)} phiếu`}</button></div>` : ''}` : emptyHTML('Chưa có tiết nào của thầy/cô được dự giờ trong kỳ này.')}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Phiếu tôi đã dự</h2><p>${nf0.format(o.length)} phiếu trong kỳ · các tiết thầy/cô đi dự và đã gửi phiếu đánh giá</p></div>${o.length ? `<div class="act"><button class="btn" id="expMeO">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${obsRows ? `<div class="tbl-wrap"><table><thead><tr><th>Ngày dạy</th><th>Giáo viên được dự</th><th>Môn · Lớp · Tiết</th><th>Bài dạy</th>${CFG.SHOW_TOTAL ? '<th class="r">Tổng</th>' : ''}<th class="r">Xếp loại</th></tr></thead><tbody>${obsRows}</tbody></table></div>` : emptyHTML('Thầy/cô chưa gửi phiếu dự giờ nào trong kỳ này.')}</div>
   </div>`;
@@ -3085,7 +3132,7 @@ function openTeacher(key) {
   const domRows = [1, 2, 3, 4, 5].map(d => { const mine = domAvg(use, d), sch = domAvg(base.length ? base : all, d); return `<div class="dot-row" data-tip="${esc(`<b>${ROMAN[d]}. ${DOMAINS[d]}</b><br>GV: ${f2(mine)} · TB ${esc(cmp)}: ${f2(sch)}`)}"><div class="nm">${ROMAN[d]}. ${DOMAINS[d]}</div><div class="tr">${[3, 3.5, 4, 4.5, 5].map(x => `<span class="gl" style="left:${xp(x)}%"></span>`).join('')}${sch != null ? `<i class="ring" style="left:${xp(sch)}%"></i>` : ''}${mine != null ? `<i style="left:${xp(mine)}%"></i>` : ''}</div><div class="vv"><b>${f2(mine)}</b></div></div>`; }).join('');
   const head = `<div class="k">Hồ sơ dự giờ giáo viên${S.vkind === 'school' ? ' · ' + esc(capLabel(t.cap)) : ''}</div><h3 id="pTitle">${esc(teacherName(all))}</h3><p>${esc(t.tg)}${topMa(all) ? ` · Mã ${esc(topMa(all))}` : ''} · ${esc([...new Set(all.map(r => r.subject))].join(', '))}</p>${S.vkind === 'school' ? '' : `<button class="btn" type="button" style="margin-top:8px" data-lookup="${esc(t.tp ? '#' + t.tp : 'n:' + t.tg + '|' + fold(t.tn))}">Xem hồ sơ 2 mặt (đi dự & được dự)</button>`}`;
   const body = `<div class="p-sec"><div class="facts f4">
-      <div class="fact"><div class="l">${inP.length ? 'Số tiết trong kỳ' : 'Tổng số tiết'}</div><div class="v num">${use.length}<span class="ts"> / ${all.length} tổng</span></div></div>
+      <div class="fact"><div class="l">${inP.length ? 'Tiết được dự trong kỳ' : 'Tổng số tiết được dự'}</div><div class="v num">${nLes(use)}<span class="ts"> / ${nLes(all)} tổng</span></div><div class="ts">${nf0.format(use.length)} phiếu đánh giá</div></div>
       <div class="fact"><div class="l">Điểm TB</div><div class="v num">${f2(A.avg)}</div></div>
       <div class="fact"><div class="l">Xếp loại TB</div><div class="v">${lvChip(levelOf(A.avg))}</div></div>
       <div class="fact"><div class="l">Tỷ lệ Tốt</div><div class="v num">${pct(A.lv.tot, A.n)}</div></div></div>
@@ -3095,7 +3142,7 @@ function openTeacher(key) {
       ${diffs.filter(k => k.diff > 0.005).slice(-3).reverse().map(k => `<div class="weak-item"><div class="rk up">▲</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">GV ${f2(k.avg)} · TB ${esc(cmp)} ${f2(k.avg - k.diff)}</div></div><div class="score" style="color:var(--up)">+${nf2.format(k.diff)}</div></div>`).join('')}
       ${diffs.slice(0, 3).filter(k => k.diff < -0.005).map(k => `<div class="weak-item"><div class="rk">▼</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">GV ${f2(k.avg)} · TB ${esc(cmp)} ${f2(k.avg - k.diff)}</div></div><div class="score" style="color:var(--down)">−${nf2.format(Math.abs(k.diff))}</div></div>`).join('')}
     </div></div>
-    <div class="p-sec"><h4>Các tiết đã được dự (${all.length})</h4><div class="tl">${all.slice().sort((a, b) => b.ts - a.ts).map(r => `<div class="tl-item" data-rec="${esc(r.id)}"><div class="top"><div><div class="ls">${esc(r.lesson)}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(r.on)}</div></div>${lvChip(r.level, r.avg)}</div>${!trivial(r.cons) ? `<div class="cm"><b>Cần khắc phục:</b> ${esc(r.cons)}</div>` : ''}</div>`).join('')}</div></div>`;
+    <div class="p-sec"><h4>Các tiết đã được dự (${tpTxt(nLes(all), all.length)})</h4><div class="tl">${all.slice().sort((a, b) => b.ts - a.ts).map(r => `<div class="tl-item" data-rec="${esc(r.id)}"><div class="top"><div><div class="ls">${esc(r.lesson)}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(r.on)}</div></div>${lvChip(r.level, r.avg)}</div>${!trivial(r.cons) ? `<div class="cm"><b>Cần khắc phục:</b> ${esc(r.cons)}</div>` : ''}</div>`).join('')}</div></div>`;
   openPanel(head, body);
 }
 
@@ -3115,6 +3162,8 @@ document.addEventListener('click', e => {
   if (t.closest('#lkBack')) { S.lk.pid = ''; renderAll(); return; }
   const lso = t.closest('th[data-lsort]'); if (lso) { const k = lso.dataset.lsort; S.lk.sort = { k, d: S.lk.sort.k === k ? -S.lk.sort.d : (k === 'name' || k === 'group' ? 1 : -1) }; fillPeopleTable(ctx()); document.querySelectorAll('#v-lookup th[data-lsort]').forEach(h => { const on = h.dataset.lsort === S.lk.sort.k; h.classList.toggle('sorted', on); h.querySelector('.ar').textContent = on ? (S.lk.sort.d > 0 ? '▲' : '▼') : '↕'; }); return; }
   const oso = t.closest('th[data-osort]'); if (oso) { const k = oso.dataset.osort; S.oSort = { k, d: S.oSort.k === k ? -S.oSort.d : (k === 'name' || k === 'group' ? 1 : -1) }; renderAll(); return; }
+  // Dòng tổ chỉ có lượt đi dự (bảng theo tổ): mở tab Giáo viên đi dự giờ, lọc theo tổ người dự.
+  const ogr = t.closest('[data-obsgrp]'); if (ogr) { S.f.group = ogr.dataset.obsgrp; switchTab('observers'); return; }
   const grp = t.closest('[data-grp]'); if (grp) { S.f.group = grp.dataset.grp; $('#fGroup').value = S.f.group; renderAll(); return; }
   const go = t.closest('[data-go]'); if (go) { watchOnly = go.dataset.watch === '1'; switchTab(go.dataset.go); return; }
   const so = t.closest('th[data-sort]'); if (so) { const k = so.dataset.sort; S.tSort = { k, d: S.tSort.k === k ? -S.tSort.d : (k === 'name' || k === 'group' ? 1 : -1) }; renderAll(); return; }

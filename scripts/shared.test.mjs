@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseFormTable, parseStaffTable, normTo, toRule, normGroup, parseCaps, normMa, emailsIn, normEmail, isLeaveNote,
-  staffRoleFlags, hydrate, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords, isLeaveStatus, staffStatusOf, classifyStaffStatus,
+  staffRoleFlags, hydrate, lessonKey, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords, isLeaveStatus, staffStatusOf, classifyStaffStatus,
   LEVELS, LEVELS_SIG, levelOf, levelName,
 } from '../lib/shared.js';
 import {
@@ -442,6 +442,47 @@ describe('Tiện ích', () => {
     assert.equal(hydrate(base, crit).tk, 'Tổ Toán|be be');
     const k = hydrate({ ...base, cap: 'thcs', tp: 'h1', op: 'h2' }, crit);
     assert.deepEqual([k.tk, k.ok, k.tp, k.op], ['thcs:Tổ Toán|#h1', 'thcs:Ban Giám Hiệu|#h2', 'h1', 'h2'], 'khóa nhân thân (phạm vi cấp/tổ) thay cho họ tên');
+  });
+  test('lessonKey: các phiếu cùng GV dạy + ngày dạy + lớp + tiết là MỘT tiết (đếm tiết ≠ đếm phiếu)', () => {
+    const crit = [{ code: '1.1', d: 1 }];
+    const base = { id: 'p1', ts: '2026-10-01 08:00:00', day: '2026-10-01', og: 'Tổ 1', on: 'Người A', tg: 'Tổ 2', tn: 'Bé Bê', cls: '5A1', period: 'Tiết 2', sc: [4], cap: 'tih', tp: 'h1' };
+    const k = r => hydrate(r, crit).lk;
+    const k0 = k(base);
+    assert.equal(k0, lessonKey({ ...base, day: new Date(2026, 9, 1) }), 'bản ghi đã hydrate = ngày dạy dạng Date');
+    assert.equal(lessonKey(base), lessonKey({ ...base, day: new Date(2026, 9, 1) }), 'ngày dạy dạng chuỗi YYYY-MM-DD = dạng Date');
+    assert.equal(lessonKey({ ...base, day: '2026-10-01 00:00:00' }), lessonKey(base), 'chuỗi có giờ: chỉ lấy phần ngày');
+    // cùng tiết: người dự khác, giờ gửi khác, tổ ghi khác, lớp viết khác kiểu
+    assert.equal(k({ ...base, id: 'p2', on: 'Người B', og: TO_BGH, ts: '2026-10-01 15:30:00' }), k0, 'người dự khác → cùng tiết');
+    assert.equal(k({ ...base, id: 'p3', cls: 'Lớp 5a1' }), k0, '“Lớp 5a1” = “5A1”');
+    assert.equal(k({ ...base, id: 'p4', cls: ' 5 A1 ' }), k0, 'khoảng trắng trong tên lớp');
+    assert.equal(k({ ...base, id: 'p5', tg: 'Tổ 3', tn: 'Tên ghi nhầm' }), k0, 'cùng khóa nhân thân tp → cùng GV dù họ tên/tổ ghi khác');
+    // tiết khác
+    assert.notEqual(k({ ...base, period: 'Tiết 3' }), k0, 'cùng GV, ngày, lớp nhưng khác tiết');
+    assert.notEqual(k({ ...base, cls: '5A2' }), k0, 'khác lớp');
+    assert.notEqual(k({ ...base, day: '2026-10-02' }), k0, 'khác ngày dạy');
+    assert.notEqual(k({ ...base, tp: 'h9' }), k0, 'khác giáo viên (khóa nhân thân)');
+    assert.notEqual(k({ ...base, cap: 'thcs' }), k0, 'khác cấp');
+    // chưa ghép được nhân sự → theo họ tên chuẩn hóa
+    const nb = { ...base, tp: '' };
+    assert.equal(k({ ...nb, tn: '  bé  BÊ ' }), k(nb), 'họ tên chuẩn hóa (hoa/thường, khoảng trắng)');
+    assert.notEqual(k({ ...nb, tn: 'Bé Bi' }), k(nb));
+    // đếm: 3 phiếu của 2 tiết
+    const recs = [base, { ...base, id: 'p2', on: 'Người B' }, { ...base, id: 'p3', period: 'Tiết 3' }].map(r => hydrate(r, crit));
+    assert.equal(new Set(recs.map(r => r.lk)).size, 2);
+    // phạm vi cá nhân: máy chủ bỏ tp; phiếu 't' là tiết của chính người xem → họ tên người dự gõ khác nhau vẫn là một tiết
+    const me = { ...base, tp: '', rel: 't' };
+    assert.equal(k({ ...me, id: 'm2', tn: 'Bé B.' }), k(me), 'rel t: không phụ thuộc họ tên GV ghi trên phiếu');
+    assert.equal(k({ ...me, id: 'm3', rel: 'to', tn: '' }), k(me), 'rel to cũng là tiết của mình');
+    assert.notEqual(k({ ...me, period: 'Tiết 3' }), k(me), 'rel t: khác tiết vẫn là tiết khác');
+    assert.notEqual(k({ ...me, rel: 'o', tn: 'Bé B.' }), k({ ...me, rel: 'o' }), 'rel o (tiết người khác dạy): vẫn theo họ tên');
+    // thiếu lớp / tiết (hay ngày không đọc được) → không gộp: mỗi phiếu một tiết, khóa theo mã phiếu
+    for (const miss of [{ period: '' }, { cls: '' }, { day: 'không rõ' }]) {
+      const a = { ...base, ...miss };
+      assert.notEqual(k(a), k({ ...a, id: 'p2' }), 'thiếu ' + Object.keys(miss)[0] + ': hai phiếu (chỉ khác mã) là hai tiết');
+      assert.equal(k({ ...a, on: 'Người khác', ts: '2026-10-02 09:00:00' }), k(a), 'thiếu ' + Object.keys(miss)[0] + ': khóa theo mã phiếu');
+      assert.notEqual(k(a), k0, 'không trùng khóa của tiết đủ thông tin');
+    }
+    assert.notEqual(lessonKey({ ...base, id: '', period: '', on: 'A' }), lessonKey({ ...base, id: '', period: '', on: 'B' }), 'không có mã phiếu: phân biệt theo giờ gửi + người dự');
   });
   test('nameKey: giữ dấu thanh, không phụ thuộc vị trí đặt dấu', () => {
     assert.notEqual(nameKey('Vương Thị Thúy'), nameKey('Vương Thị Thùy'));

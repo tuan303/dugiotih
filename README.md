@@ -86,6 +86,20 @@ THCS & THPT Ngôi Sao Hoàng Mai.
     dự giờ, hoạt động dự giờ của BGH từng cấp.
   - **Của tôi** (mọi giáo viên): các tiết của mình được dự (điểm, xếp loại, nhận xét đầy đủ), điểm mạnh/yếu theo tiêu
     chí so với **trung bình ẩn danh** của tổ và của cấp, và danh sách **“Phiếu tôi đã dự”**.
+- **Tiết và phiếu được đếm riêng** trên toàn bộ dashboard:
+  - **Tiết** (độ phủ) = tiết dạy thực tế: các phiếu cùng **giáo viên dạy + ngày dạy + lớp + tiết** tính là **một tiết**
+    (một tiết có 2 người dự vẫn là 1 tiết). Dùng cho “Tiết đã dự giờ”, “Tiết được dự”, biểu đồ số tiết theo
+    ngày/tuần, lịch dự giờ thứ × tiết. Giáo viên dạy nhận theo nhân sự máy chủ đã ghép (theo họ tên hoặc mã GV); phiếu
+    máy chủ chưa ghép được thì theo họ tên ghi trên phiếu. Ô “Ngày dạy” trống hoặc không hợp lệ thì máy chủ lấy ngày gửi
+    phiếu. Phiếu thiếu lớp hoặc tiết không đủ căn cứ để gộp nên mỗi phiếu tính là một tiết. Ở “Của tôi”, mọi phiếu về tiết
+    của mình được nhận là của mình, không phụ thuộc họ tên người dự gõ.
+  - **Phiếu** (mức độ tham gia) = mỗi người dự nộp một phiếu (một tiết có 2 người dự là 2 phiếu). **Điểm TB, xếp loại,
+    tỷ lệ giờ dạy Tốt** tính trên các phiếu vì mỗi người dự chấm riêng; “Lượt BGH dự giờ”, “Lượt đi dự” cũng là số phiếu.
+  - Bảng theo tổ (Tổng quan của cấp và “Tổ chuyên môn của các cấp” ở Toàn trường) có các cột **Tiết được dự · Phiếu ·
+    Lượt đi dự · GV được dự**. **Lượt đi dự** của một tổ = số phiếu giáo viên trong tổ đã nộp khi đi dự giờ, theo tổ
+    người dự ghi trên phiếu, cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
+    (chưa có tiết được dự trong kỳ) vẫn có một dòng – bấm vào sẽ mở thẻ “Giáo viên đi dự giờ” của tổ. Phiếu do BGH dự
+    không thuộc tổ nào (tính riêng ở “Lượt BGH dự giờ”).
 - **Đọc Sheet theo tên trang (tab)** thay cho `gid`, và **nhận diện cột theo tiêu đề** (Sheet THCS có các cột
   “Họ và tên giáo viên tổ KHXH dự giờ” / “… dạy thuộc tổ KHXH” nằm sau cột nhận xét – v1 đọc theo vị trí nên không
   dùng được cho THCS).
