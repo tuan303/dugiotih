@@ -1,7 +1,8 @@
 // Phân quyền v2 – THUẦN (không I/O) để kiểm thử offline.
 //
 // Nguồn quyền:
-//  1) TỰ ĐỘNG từ “DS Nhân sự” của từng cấp (chỉ dòng đang làm việc – Ghi chú/Thâm niên không có “nghỉ”):
+//  1) TỰ ĐỘNG từ “DS Nhân sự” của từng cấp (chỉ dòng đang làm việc – cột Tình trạng làm việc ghi đã nghỉ → không tính,
+//     ghi đã đi làm lại → tính, còn lại theo Ghi chú/Thâm niên không có “nghỉ”; xem parseStaffTable):
 //     • Tổ/Bộ phận ~ “Ban lãnh đạo” hoặc Chức danh ~ “Tổng hiệu trưởng”                 → BGH liên cấp (xem cả 3 cấp)
 //       (cả Tổ/Bộ phận hoặc Chức danh ghi “BGH / Ban giám hiệu liên cấp / toàn trường”, vd. “BGH liên cấp”)
 //     • Tổ/Bộ phận ~ “Ban giám hiệu” hoặc Chức danh ~ “hiệu trưởng / BGH / TV BGH”      → BGH cấp của Sheet đó

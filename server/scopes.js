@@ -290,9 +290,12 @@ export const rowInCap = (r, cap) => !r.caps?.length || r.caps.includes(cap) || r
  * @param {string} cap
  * @param {(row)=>string} [groupOf]  tổ hiển thị (mặc định row.to)
  * @param {(row)=>string} [keyOf]    khóa nhân thân (k) – trùng với tp/op của phiếu
- * @returns {{ staff: {name, group, role, k?}[], bgh: {name, role, k?}[] }}
+ * @param {(rows: object[], rep: object)=>string} [offGroupOf]  tổ thực tế của một người đã nghỉ (mặc định groupOf(rep))
+ * @returns {{ staff: {name, group, role, k?}[], bgh: {name, role, k?}[], off: Record<string, number>, bghOff: {name, role, k?}[] }}
+ *   off: số giáo viên/nhân viên KHÔNG còn làm việc (đã nghỉ việc, nghỉ sinh…) theo tổ – không tính vào độ phủ;
+ *   bghOff: thành viên BGH không còn làm việc – không còn trong danh sách BGH (phiếu cũ của họ vẫn giữ).
  */
-export function levelStaff(rows, cap, groupOf = r => r.to, keyOf = () => '') {
+export function levelStaff(rows, cap, groupOf = r => r.to, keyOf = () => '', offGroupOf = null) {
   const pick = new Map();
   for (const r of rows || []) {
     if (!r.active || !rowInCap(r, cap)) continue;
@@ -309,7 +312,31 @@ export function levelStaff(rows, cap, groupOf = r => r.to, keyOf = () => '') {
       staff.push({ name: r.name, group: groupOf(r) || r.to, role: r.role, ...(k ? { k } : {}) });
     }
   }
-  return { staff, bgh };
+  // Người đã nghỉ: gom theo người (nhân thân nếu có, không thì mã + họ tên), mỗi người một lần; bỏ người vẫn còn một dòng
+  // đang làm việc trong cấp này. Dòng đại diện chọn như trên (ưu tiên dòng có email).
+  const liveIds = new Set([...pick.values()].map(r => keyOf(r)).filter(Boolean));
+  const gone = new Map();
+  for (const r of rows || []) {
+    if (r.active || !rowInCap(r, cap)) continue;
+    const id = keyOf(r) || '';
+    if (pick.has(staffKey(r)) || (id && liveIds.has(id))) continue;
+    const k = id ? '#' + id : staffKey(r);
+    if (!gone.has(k)) gone.set(k, []);
+    gone.get(k).push(r);
+  }
+  const off = {}, bghOff = [], seenOffB = new Set();
+  for (const list of gone.values()) {
+    const rep = list.reduce((cur, r) => (!cur || r.email || !cur.email ? r : cur), null);
+    if (rep.to === TO_BGH || rep.bghAll) {
+      const f = fold(rep.name), k = keyOf(rep) || '';
+      // trùng họ tên với thành viên BGH đang công tác → không đưa vào (dashboard ghép theo họ tên, tránh gắn nhầm “đã nghỉ”)
+      if (!seenOffB.has(f) && !seenBgh.has(f)) { seenOffB.add(f); bghOff.push({ name: rep.name, role: rep.role, ...(k ? { k } : {}) }); }
+    } else {
+      const g = (offGroupOf && offGroupOf(list, rep)) || groupOf(rep) || rep.to || TO_OTHER;
+      off[g] = (off[g] || 0) + 1;
+    }
+  }
+  return { staff, bgh, off, bghOff };
 }
 
 /* ---------------- Dựng phạm vi ---------------- */
@@ -367,16 +394,40 @@ export function buildScopes({ levels, people = [], tos = [], recKeys = null, row
       for (const row of p.rowsByCap?.[cap] || []) groupByRow.get(cap).set(staffKey(row), p.tos?.[cap]?.[0] || row.to);
     }
   }
-  const staffOf = {}, keyedRecs = {};
+  // Tổ của người ĐÃ NGHỈ – cùng quy tắc với lúc họ còn làm (để số “không tính” nằm đúng tổ mà độ phủ từng tính họ):
+  // có dòng email (khi còn làm là một “người” → effectiveTo theo phiếu và tổ của các dòng email) → effectiveTo; không email
+  // → tổ trong DS của dòng đại diện. (Gần đúng cho trường hợp hiếm: email từng bị thu hồi / tranh chấp.)
+  const hidMatches = new Map(); // cap → Map(hid → [{rec, rel}])
+  const matchesOfHid = cap => {
+    let m = hidMatches.get(cap);
+    if (m) return m;
+    hidMatches.set(cap, m = new Map());
+    const add = (hid, x) => { if (!m.has(hid)) m.set(hid, []); m.get(hid).push(x); };
+    for (const rec of levels[cap]?.records || []) {
+      const k = recKeys?.get(rec);
+      if (!k) continue;
+      if (k.tp) add(k.tp, { rec, rel: k.tp === k.op ? 'to' : 't' });
+      if (k.op && k.op !== k.tp) add(k.op, { rec, rel: 'o' });
+    }
+    return m;
+  };
+  const offTo = (cap, list, rep) => {
+    const hid = rowKey(rep);
+    if (!hid || !rep.email) return rep.to;
+    return effectiveTo(matchesOfHid(cap).get(hid) || [], cap, [...new Set(list.filter(r => r.email).map(r => r.to))]);
+  };
+  const staffOf = {}, offOf = {}, keyedRecs = {};
   for (const cap of enabled) {
     const L = levels[cap];
     const map = groupByRow.get(cap);
-    const { staff, bgh } = levelStaff(L.staffRows, cap, r => map.get(staffKey(r)) || r.to, rowKey);
-    staffOf[cap] = staff;
+    const { staff, bgh, off, bghOff } = levelStaff(L.staffRows, cap, r => map.get(staffKey(r)) || r.to, rowKey, (list, rep) => offTo(cap, list, rep));
+    staffOf[cap] = staff; offOf[cap] = off;
     keyedRecs[cap] = L.records.map(keyed);
     out.push(finalize(scopeIdLevel(cap), {
       kind: 'level', cap, label: CAP_INFO[cap].label, color: CAP_INFO[cap].color,
       crit: L.crit, staff, bgh, sheetUrl: L.sheetUrl || '',
+      ...(Object.keys(off).length ? { staffOff: off } : {}), // số GV/nhân viên đã nghỉ theo tổ (không tính vào độ phủ)
+      ...(bghOff.length ? { bghOff } : {}),                    // thành viên BGH đã nghỉ (không còn trong danh sách BGH)
     }, keyedRecs[cap]));
   }
   const seenT = new Set();
@@ -390,6 +441,7 @@ export function buildScopes({ levels, people = [], tos = [], recKeys = null, row
       kind: 'to', cap, to, label: toLabel(cap, to), color: CAP_INFO[cap].color,
       crit: L.crit,
       staff: staffOf[cap].filter(s => s.group === to),
+      ...(offOf[cap]?.[to] ? { staffOff: { [to]: offOf[cap][to] } } : {}),
       benchmarks: { levels: { [cap]: benchOf(cap) }, tos: { [cap]: { [to]: benchOf(cap, to) } } },
     }, recs));
   }

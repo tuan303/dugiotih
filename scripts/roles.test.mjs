@@ -277,7 +277,14 @@ describe('Phạm vi – nội dung và quyền riêng tư', () => {
     assert.equal(names.filter(n => n === 'Trần Hai Dòng').length, 1, 'người có 2 dòng DS chỉ tính một lần');
     assert.equal(doc.staff.find(s => s.name === 'Trần Hai Dòng').group, 'Tổ Ngữ văn');
     assert.ok(doc.bgh.some(b => b.name === 'Đỗ Thị Thường Trực'));
-    assert.deepEqual(Object.keys(doc).sort(), ['bgh', 'cap', 'chunkIds', 'color', 'count', 'crit', 'hash', 'kind', 'label', 'sheetUrl', 'staff']);
+    assert.deepEqual(Object.keys(doc).sort(), ['bgh', 'cap', 'chunkIds', 'color', 'count', 'crit', 'hash', 'kind', 'label', 'sheetUrl', 'staff', 'staffOff']);
+    assert.deepEqual(doc.staffOff, { 'Tổ Toán': 1 }, 'người đã nghỉ (Thâm niên “nghỉ việc”) được đếm riêng, không vào độ phủ');
+    const tih = S.scope('L_tih').doc;
+    assert.ok(!('staffOff' in tih));
+    assert.deepEqual(tih.bghOff.map(b => [b.name, typeof b.k]), [['Lê Đã Nghỉ', 'string']], 'BGH Tiểu học đã nghỉ việc: danh sách riêng, không trong bgh');
+    assert.ok(!tih.bgh.some(b => b.name === 'Lê Đã Nghỉ'));
+    assert.deepEqual(S.scope('T_thcs_to-toan').doc.staffOff, { 'Tổ Toán': 1 });
+    assert.ok(!('staffOff' in S.scope('T_thcs_to-ngu-van').doc), 'tổ không có người nghỉ → không có trường');
   });
   test('T_<cấp>_<tổ>: CHỈ phiếu của tổ đó, nhân sự của tổ đó', () => {
     for (const s of S.scopes.filter(x => x.doc.kind === 'to')) {
@@ -357,8 +364,23 @@ describe('Phạm vi – nội dung và quyền riêng tư', () => {
     assert.ok(!S.scopes.some(s => s.id === 'L_thpt'));
     const p = { email: 'a@x.vn', mas: new Set(['1']) };
     assert.deepEqual(personRecord({ id: 'r', oe: 'b@x.vn', om: '2', tm: '1' }, 't', p), { id: 'r', oe: '', om: '', tm: '1', rel: 't' });
-    const { staff, bgh } = levelStaff([{ name: 'A', to: TO_BGH, active: true, caps: [] }, { name: 'B', to: 'Tổ 1', active: false, caps: [] }, { name: 'C', to: 'Tổ 2', active: true, caps: ['thcs'] }], 'tih');
-    assert.deepEqual([staff, bgh.map(b => b.name)], [[], ['A']]);
+    const { staff, bgh, off, bghOff } = levelStaff([{ name: 'A', to: TO_BGH, active: true, caps: [] }, { name: 'B', to: 'Tổ 1', active: false, caps: [] }, { name: 'C', to: 'Tổ 2', active: true, caps: ['thcs'] }], 'tih');
+    assert.deepEqual([staff, bgh.map(b => b.name), off, bghOff], [[], ['A'], { 'Tổ 1': 1 }, []]);
+    // Đếm người đã nghỉ: mỗi người một lần; còn một dòng đang làm thì không tính; BGH gộp; dòng cấp khác không tính.
+    const r2 = levelStaff([
+      { ma: '1', name: 'X', to: 'Tổ 1', active: false, caps: [] }, { ma: '1', name: 'X', to: 'Tổ 1', active: false, caps: [] },
+      { ma: '2', name: 'Y', to: 'Tổ 1', active: false, caps: [] }, { ma: '2', name: 'Y', to: 'Tổ 1', active: true, caps: [] },
+      { ma: '3', name: 'Z', to: TO_BGH, active: false, caps: [] }, { ma: '4', name: 'W', to: 'Tổ 2', active: false, caps: ['thpt'] },
+    ], 'tih');
+    assert.deepEqual(r2.off, { 'Tổ 1': 1 });
+    assert.deepEqual(r2.bghOff.map(b => b.name), ['Z']);
+    assert.deepEqual(r2.staff.map(s => s.name), ['Y']);
+    // cùng nhân thân (khóa k) nhưng khác mã/họ tên ở hai dòng: còn một dòng đang làm → không tính là đã nghỉ
+    const r3 = levelStaff([{ ma: '7', name: 'K', to: 'Tổ 1', active: true, caps: [] }, { ma: '', name: 'K.', to: 'Tổ 1', active: false, caps: [] }], 'tih', r => r.to, () => 'h1');
+    assert.deepEqual([r3.staff.length, r3.off], [1, {}]);
+    // BGH đã nghỉ trùng họ tên với BGH đang công tác → không đưa vào bghOff (dashboard ghép theo họ tên)
+    const r4 = levelStaff([{ ma: '1', name: 'Hà', to: TO_BGH, active: true, caps: [] }, { ma: '2', name: 'Hà', to: TO_BGH, active: false, caps: [] }], 'tih');
+    assert.deepEqual([r4.bgh.length, r4.bghOff], [1, []]);
     assert.equal(scopeIdTo('thcs', 'Tổ Ngữ văn'), 'T_thcs_to-ngu-van');
   });
 });
@@ -385,6 +407,47 @@ describe('Tổ thực tế (DS Nhân sự lạc hậu so với biểu mẫu)', (
     assert.equal(staff.find(x => x.name === 'Nguyễn Thị Khối').group, 'Tổ Ngữ văn', 'DS ghi “Tổ Xã hội THCS”, biểu mẫu ghi “Tổ Ngữ văn”');
     assert.equal(staff.find(x => x.name === 'Lê Phương Địa').group, 'Tổ KHXH', 'chưa có phiếu → giữ tổ của DS');
     assert.ok(S.scope('T_thcs_to-ngu-van').doc.staff.some(x => x.name === 'Nguyễn Thị Khối'));
+  });
+  test('người ĐÃ NGHỈ có hai dòng DS (dòng cũ “Tổ Xã hội”, dòng mới ghi nghỉ việc) → đếm một lần, đúng tổ thực tế theo phiếu', () => {
+    // Chỉ dòng mới (có email) ghi “Nghỉ việc…” ở Thâm niên; dòng cũ trống → cũng không còn tính (quyết định theo người).
+    const thcsStaff = THCS_STAFF_ROWS.map(r => (r[1] === 'Trần Hai Dòng' && r[5] ? [...r.slice(0, 6), 'Nghỉ việc từ 1/11/2026'] : r));
+    const S = scenario({ thcsStaff });
+    const L = S.scope('L_thcs').doc;
+    assert.ok(!L.staff.some(x => x.name === 'Trần Hai Dòng'), 'không còn trong độ phủ (kể cả dòng cũ)');
+    assert.deepEqual(L.staffOff, { 'Tổ Toán': 1, 'Tổ Ngữ văn': 1 }, 'tổ theo phiếu (Ngữ văn), không theo dòng DS cũ (KHXH)');
+    assert.deepEqual(S.scope('T_thcs_to-ngu-van').doc.staffOff, { 'Tổ Ngữ văn': 1 });
+    assert.ok(!('staffOff' in (S.scope('T_thcs_to-khxh')?.doc || {})));
+    assert.equal(S.acc('haidong'), undefined, 'không còn quyền tự động');
+    assert.ok(S.recsOf('L_thcs').some(r => r.tn === 'Trần Hai Dòng'), 'phiếu cũ vẫn giữ trong thống kê');
+  });
+  test('dòng cũ (không email) còn ghi chú nghỉ sinh năm trước KHÔNG làm mất quyền / độ phủ của người đang làm', () => {
+    const tihStaff = [...TIH_STAFF_ROWS, [100191, 'Trần Thị Phó', 'Tiểu học', 'Tổ 1', 'GVCN 1A3', '', '', 'Nghỉ sinh năm học 2023-2024']];
+    const S = scenario({ tihStaff });
+    assert.ok(S.acc('pho.tih').scopes.includes('L_tih'), 'Phó HT vẫn là BGH Tiểu học');
+    assert.ok(S.scope('L_tih').doc.bgh.some(b => b.name === 'Trần Thị Phó'));
+    assert.ok(!S.scope('L_tih').doc.bghOff.some(b => b.name === 'Trần Thị Phó'));
+    const thcsStaff = THCS_STAFF_ROWS.map(r => (r[1] === 'Trần Hai Dòng' && !r[5] ? [...r.slice(0, 6), 'Nghỉ sinh năm học 2023-2024'] : r));
+    const S2 = scenario({ thcsStaff });
+    assert.ok(S2.acc('haidong'), 'vẫn có quyền');
+    assert.equal(S2.scope('L_thcs').doc.staff.find(x => x.name === 'Trần Hai Dòng')?.group, 'Tổ Ngữ văn');
+    assert.deepEqual(S2.scope('L_thcs').doc.staffOff, { 'Tổ Toán': 1 });
+  });
+  test('người đã nghỉ chưa có phiếu: “không tính” vào tổ của dòng có email (như lúc còn tính), không theo dòng cũ đứng trước', () => {
+    const one = [thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' })];
+    assert.equal(scenario({ thcsRows: one }).scope('L_thcs').doc.staff.find(x => x.name === 'Trần Hai Dòng').group, 'Tổ Ngữ văn');
+    const thcsStaff = THCS_STAFF_ROWS.map(r => (r[1] === 'Trần Hai Dòng' && r[5] ? [...r.slice(0, 6), 'Nghỉ việc từ 1/11/2026'] : r));
+    const S = scenario({ thcsRows: one, thcsStaff });
+    assert.deepEqual(S.scope('L_thcs').doc.staffOff, { 'Tổ Toán': 1, 'Tổ Ngữ văn': 1 });
+    assert.deepEqual(S.scope('T_thcs_to-ngu-van').doc.staffOff, { 'Tổ Ngữ văn': 1 });
+    assert.ok(!('staffOff' in (S.scope('T_thcs_to-khxh')?.doc || {})));
+  });
+  test('GV không email đã nghỉ: “không tính” vào tổ trong DS (như lúc còn tính), không theo tổ ghi trên phiếu', () => {
+    const recs = [0, 1, 2].map(i => tihRow(i, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100777, tg: 'Tổ 1', teachCol: 'to1', tn: 'Bùi Không Email' }));
+    assert.equal(scenario({ tihRows: recs }).scope('L_tih').doc.staff.find(x => x.name === 'Bùi Không Email').group, 'Tổ 2');
+    const tihStaff = TIH_STAFF_ROWS.map(r => (r[1] === 'Bùi Không Email' ? [...r.slice(0, 6), 'Nghỉ việc từ 1/12/2026'] : r));
+    const S = scenario({ tihRows: recs, tihStaff });
+    assert.deepEqual(S.scope('L_tih').doc.staffOff, { 'Tổ 2': 1 });
+    assert.ok(!('staffOff' in S.scope('T_tih_to-1').doc));
   });
 });
 

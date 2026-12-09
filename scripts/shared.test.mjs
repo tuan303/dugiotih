@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseFormTable, parseStaffTable, normTo, toRule, normGroup, parseCaps, normMa, emailsIn, normEmail, isLeaveNote,
-  staffRoleFlags, hydrate, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords,
+  staffRoleFlags, hydrate, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords, isLeaveStatus, staffStatusOf,
   LEVELS, LEVELS_SIG, levelOf, levelName,
 } from '../lib/shared.js';
 import {
@@ -150,6 +150,109 @@ describe('parseStaffTable – DS Nhân sự + cờ vai trò tự động', () =>
     assert.equal(isLeaveNote('Nghỉ sinh từ tháng 9/2026'), true);
     assert.equal(isLeaveNote('GV đang nghỉ thai sản'), true);
     assert.equal(isLeaveNote('Hội nghị'), false);
+  });
+  test('cột “Tình trạng làm việc” / “Trạng thái”: ghi đã nghỉ → không tính; đã đi làm lại → tính; còn lại → Ghi chú như trước', () => {
+    const cols = ['Mã nhân sự', 'Họ và tên Nhân sự', 'Cấp', 'Tổ/Bộ phận', 'Chức danh', 'Email', 'Ghi chú', 'Tình trạng làm việc'];
+    const data = [
+      ['A', 'Ban giám hiệu THCS', 'Phó Hiệu trưởng', '', 'Đã nghỉ việc'],
+      ['B', 'Ban giám hiệu THCS', 'TV BGH', '', ''],
+      ['C', 'Tổ Toán', 'GV Toán', '', 'Nghỉ sinh'],
+      ['D', 'Tổ Toán', 'GV Toán', '', 'Thai sản'],
+      ['E', 'Tổ Toán', 'GV Toán', '', 'Thôi việc'],
+      ['G', 'Tổ Toán', 'GV Toán', '', 'Chuyển công tác'],
+      ['H', 'Tổ Toán', 'GV Toán', 'Nghỉ sinh từ 9/2026', ''],             // Tình trạng trống → Ghi chú như trước
+      ['I', 'Tổ Toán', 'GV Toán', 'Đề nghị khen thưởng', 'Thử việc'],
+      ['K', 'Tổ Toán', 'GV Toán', '', 'Nghỉ hưu'],
+      ['T', 'Tổ Toán', 'GV Toán', '', 'Hết hạn hợp đồng'],
+      // Tình trạng chưa nhận ra → xét Ghi chú (không xóa mất dấu “nghỉ việc” đã ghi)
+      ['L', 'Tổ Toán', 'GV Toán', 'Nghỉ việc từ ngày 6/9/2025', 'Biệt phái'],
+      ['M', 'Tổ Toán', 'GV Toán', 'nghỉ việc', 'FALSE'],
+      ['N', 'Tổ Toán', 'GV Toán', '', '-'],
+      ['V', 'Tổ Toán', 'GV Toán', '', 'Chuyển sang chính thức'],
+      // “Đang làm việc / Biên chế…” KHÔNG xóa dấu “nghỉ” ở Ghi chú (người đã nghỉ bị điền nhầm không được tính lại) – có cảnh báo
+      ['F', 'Tổ Toán', 'GV Toán', 'Nghỉ phép 2 ngày', 'Đang làm việc'],
+      ['Q', 'Tổ Toán', 'GV Toán', 'Nghỉ việc từ 1/2025', 'Đang làm việc'],
+      ['S', 'Tổ Toán', 'GV Toán', 'Nghỉ việc từ ngày 6/9/2025', 'Biên chế'],
+      // đã đi làm lại → tính, kể cả khi Ghi chú còn ghi nghỉ sinh; sắp nghỉ → vẫn đang làm
+      ['O', 'Tổ Toán', 'GV Toán', '', 'Đã đi làm lại sau nghỉ sinh'],
+      ['R', 'Tổ Toán', 'GV Toán', 'Nghỉ sinh 3/2026 – 9/2026', 'Đã đi làm lại'],
+      ['U', 'Tổ Toán', 'GV Toán', 'Nghỉ thai sản', 'Hết thai sản'],
+      ['P', 'Tổ Toán', 'GV Toán', '', 'Sắp nghỉ sinh'],
+    ];
+    const t = { cols: cols.map(label => ({ label, type: 'string' })), rows: data.map(([n, to, role, note, st], i) => ({ c: [100 + i, n, 'THCS', to, role, `${n.toLowerCase()}@x.vn`, note, st].map(v => (v === '' ? null : { v })) })) };
+    const p = parseStaffTable(t, { cap: 'thcs' });
+    const act = Object.fromEntries(p.rows.map(r => [r.name, r.active]));
+    assert.deepEqual(act, { A: false, B: true, C: false, D: false, E: false, G: false, H: false, I: true, K: false, T: false, L: false, M: false, N: true, V: true,
+      F: false, Q: false, S: false, O: true, R: true, U: true, P: true });
+    assert.equal(p.rows.find(r => r.name === 'A').status, 'Đã nghỉ việc');
+    assert.deepEqual(p.bgh.map(b => b.name), ['B'], 'BGH đã nghỉ việc không còn trong danh sách BGH');
+    assert.deepEqual(p.teach.map(x => x.name).sort(), ['I', 'N', 'O', 'P', 'R', 'U', 'V']);
+    assert.equal(p.statusCol, 'Tình trạng làm việc');
+    assert.deepEqual(p.issues.unknownStatus.map(([v]) => v).sort(), ['-', 'Biệt phái', 'Chuyển sang chính thức', 'FALSE'].sort());
+    assert.deepEqual(p.issues.statusVsNote, ['F', 'Q', 'S']);
+    assert.deepEqual(p.issues.mixed, []);
+    // tiêu đề “Trạng thái” cũng được nhận
+    const t2 = { ...t, cols: t.cols.map(c => (c.label === 'Tình trạng làm việc' ? { ...c, label: 'Trạng thái' } : c)) };
+    assert.equal(parseStaffTable(t2, { cap: 'thcs' }).rows.find(r => r.name === 'C').active, false);
+  });
+  test('staffStatusOf: đã nghỉ / đã đi làm lại / đang làm / chưa nhận ra', () => {
+    for (const s of ['Đã nghỉ việc', 'Đã nghỉ', 'da nghi viec', 'Nghỉ sinh', 'Đang nghỉ sinh', 'Nghỉ thai sản', 'Thai sản', 'Thôi việc', 'Đã thôi việc',
+      'Thôi việc từ 01/10/2026', 'Nghỉ hưu', 'Về hưu', 'Chuyển công tác', 'Chuyển trường', 'Đã chuyển', 'Hết hợp đồng', 'Hết HĐ', 'Hết hạn hợp đồng',
+      'Chấm dứt hợp đồng', 'Kết thúc hợp đồng', 'Không gia hạn hợp đồng', 'Tạm nghỉ', 'Nghỉ không lương', 'Không còn làm việc', 'Không làm việc',
+      'Không đi làm', 'Dừng làm việc từ 1/10/2026', 'Off', 'Chưa đi làm lại', 'Sắp đi làm lại', 'Dự kiến đi làm lại 01/03/2027',
+      'Nghỉ sinh, dự kiến đi làm lại 01/03/2027', 'Nghỉ sinh, chưa đi làm lại', 'Chưa hết nghỉ sinh', 'Nghỉ việc, không quay lại làm',
+      'Đang nghỉ sinh (dự kiến nghỉ đến hết 2/2027)'])
+      assert.equal(staffStatusOf(s), 'left', s);
+    for (const s of ['Đã đi làm lại sau nghỉ sinh', 'Đi làm trở lại sau nghỉ sinh', 'Đã đi làm sau nghỉ sinh', 'Nghỉ sinh xong, đi làm từ 1/9/2026',
+      'Hết nghỉ sinh', 'Hết thời gian nghỉ sinh', 'Hết thai sản', 'Hết chế độ thai sản', 'Quay lại làm việc', 'Đã đi làm lại'])
+      assert.equal(staffStatusOf(s), 'back', s);
+    for (const s of ['Đang làm việc', 'Làm việc', 'đang công tác', 'Chính thức', 'Thử việc', 'Đang dạy', 'Biên chế', 'Hợp đồng', 'Đi công tác', 'Đi làm',
+      'Sắp nghỉ sinh', 'Dự kiến nghỉ việc từ 1/1/2027', 'Đang làm việc (không còn kiêm nhiệm)'])
+      assert.equal(staffStatusOf(s), 'working', s);
+    for (const s of ['', '-', 'x', 'TRUE', 'FALSE', 'Biệt phái', 'TS', 'Đề nghị khen thưởng', 'Hội nghị', 'Chuyển sang chính thức', 'Chuyển sang biên chế',
+      'Hợp đồng đã hết hạn', 'Hợp đồng (hưu trí)'])
+      assert.equal(staffStatusOf(s), '', s);
+    assert.equal(isLeaveStatus('Nghỉ sinh'), true);
+    assert.equal(isLeaveStatus('Biệt phái'), false);
+    assert.equal(isLeaveStatus('Hết thai sản'), false);
+  });
+  test('một người nhiều dòng: theo dòng có email; đã đi làm lại > đã nghỉ > đang làm / trống; người trùng tên không mã xét riêng', () => {
+    const cols = ['Mã nhân sự', 'Họ và tên Nhân sự', 'Cấp', 'Tổ/Bộ phận', 'Email', 'Ghi chú', 'Tình trạng làm việc'];
+    const data = [
+      [1, 'An', 'Tổ Xã hội', '', '', ''], [1, 'An', 'Tổ Ngữ văn', 'an@x.vn', '', 'Đã nghỉ việc'],              // dòng cũ trống → cả người nghỉ
+      [2, 'Bình', 'Tổ Toán', '', '', 'Đang làm việc'], [2, 'Bình', 'Tổ Toán', 'binh@x.vn', '', 'Nghỉ sinh'],   // điền sẵn ở dòng cũ → theo dòng email
+      [3, 'Chi', 'Tổ Toán', '', 'Nghỉ sinh năm 2023', ''], [3, 'Chi', 'Tổ Toán', 'chi@x.vn', '', ''],          // ghi chú cũ ở dòng cũ → vẫn tính
+      [4, 'Dũng', 'Tổ Toán', 'dung@x.vn', 'Nghỉ việc 2024', ''], [4, 'Dũng', 'Tổ Lý', '', '', 'Đang làm việc'], // tuyển lại, dòng mới chưa email
+      [5, 'Chi', 'Tổ Toán', '', '', ''],                                                                       // trùng tên, khác mã
+      ['', 'Giang', 'Tổ Toán', 'giang1@x.vn', '', 'Đã nghỉ việc'], ['', 'Giang', 'Tổ Lý', 'giang2@x.vn', '', ''], // trùng tên, không mã
+      [8, 'Hà', 'Tổ Toán', '', '', 'Nghỉ sinh'], [8, 'Hà', 'Tổ Lý', '', '', ''],                              // không email: ghi rõ nghỉ
+      [9, 'Khoa', 'Tổ Toán', '', '', 'Đã nghỉ việc'], [9, 'Khoa', 'Tổ Lý', '', '', 'Đang làm việc'],          // không email: mâu thuẫn
+      [10, 'Lan', 'Tổ Toán', 'lan@x.vn', '', 'Nghỉ sinh'], [10, 'Lan', 'Tổ Lý', 'lan@x.vn', '', ''],          // hai dòng email: một dòng ghi nghỉ
+      [11, 'Minh', 'Tổ Toán', '', 'Nghỉ sinh 2023', ''], [11, 'Minh', 'Tổ Toán', 'minh@x.vn', 'Nghỉ sinh 3/2026', 'Đã đi làm lại'],
+      [12, 'Nam', 'Tổ Toán', 'nam@x.vn', '', 'Đang làm việc'], [12, 'Nam', 'Tổ Lý', 'nam@x.vn', '', 'Đã nghỉ việc'], // điền sẵn, sửa một dòng
+      [13, 'Oanh', 'Tổ Toán', 'oanh@x.vn', '', 'Nghỉ sinh'], [13, 'Oanh', 'Tổ Lý', 'oanh@x.vn', '', 'Đã đi làm lại'], // đi làm lại thắng
+      [14, 'Phúc', 'Tổ Toán', 'phuc@x.vn', 'Nghỉ sinh 2025', 'Đang làm việc'], [14, 'Phúc', 'Tổ Lý', 'phuc@x.vn', '', 'Đã đi làm lại'],
+    ];
+    const t = { cols: cols.map(label => ({ label, type: 'string' })), rows: data.map(([ma, n, to, e, note, st]) => ({ c: [ma, n, 'THCS', to, e, note, st].map(v => (v === '' ? null : { v })) })) };
+    const p = parseStaffTable(t, { cap: 'thcs' });
+    assert.deepEqual(p.rows.map(r => `${r.name}${r.ma}:${r.active ? 1 : 0}`), ['An1:0', 'An1:0', 'Bình2:0', 'Bình2:0', 'Chi3:0', 'Chi3:1', 'Dũng4:0', 'Dũng4:1',
+      'Chi5:1', 'Giang:0', 'Giang:1', 'Hà8:0', 'Hà8:0', 'Khoa9:0', 'Khoa9:1', 'Lan10:0', 'Lan10:0', 'Minh11:0', 'Minh11:1', 'Nam12:0', 'Nam12:0',
+      'Oanh13:0', 'Oanh13:1', 'Phúc14:0', 'Phúc14:1']);
+    assert.deepEqual(p.issues.mixed, [{ name: 'Bình', counted: false }, { name: 'Khoa', counted: true }, { name: 'Nam', counted: false }, { name: 'Oanh', counted: true }]);
+    assert.deepEqual(p.issues.statusVsNote, [], 'Phúc vẫn được tính nhờ dòng “Đã đi làm lại” → không cảnh báo “không tính”');
+  });
+  test('nhiều cột “Tình trạng…”: ưu tiên cột làm việc; cột tình trạng khác vẫn xét như Ghi chú', () => {
+    const cols = ['Mã nhân sự', 'Họ và tên Nhân sự', 'Tổ/Bộ phận', 'Tình trạng hôn nhân', 'Tình trạng làm việc'];
+    const t = { cols: cols.map(label => ({ label, type: 'string' })), rows: [{ c: [{ v: 1 }, { v: 'An' }, { v: 'Tổ Toán' }, { v: 'Bình thường' }, { v: 'Đã nghỉ việc' }] }] };
+    const p = parseStaffTable(t, { cap: 'thcs' });
+    assert.deepEqual([p.rows[0].active, p.rows[0].status, p.statusCol], [false, 'Đã nghỉ việc', 'Tình trạng làm việc']);
+    const t2 = { cols: ['Mã nhân sự', 'Họ và tên Nhân sự', 'Tổ/Bộ phận', 'Tình trạng hôn nhân'].map(label => ({ label, type: 'string' })), rows: [{ c: [{ v: 1 }, { v: 'An' }, { v: 'Tổ Toán' }, { v: 'Đã kết hôn' }] }] };
+    const p2 = parseStaffTable(t2, { cap: 'thcs' });
+    assert.deepEqual([p2.rows[0].active, p2.statusCol, p2.issues.unknownStatus], [true, '', []]);
+    // cột “Trạng thái” thứ hai (không phải cột tình trạng làm việc) ghi nghỉ → như Ghi chú: không tính
+    const t3 = { cols: ['Mã nhân sự', 'Họ và tên Nhân sự', 'Tổ/Bộ phận', 'Tình trạng làm việc', 'Trạng thái'].map(label => ({ label, type: 'string' })), rows: [{ c: [{ v: 1 }, { v: 'An' }, { v: 'Tổ Toán' }, { v: 'Đang làm việc' }, { v: 'Nghỉ sinh' }] }] };
+    const p3 = parseStaffTable(t3, { cap: 'thcs' });
+    assert.deepEqual([p3.rows[0].active, p3.statusCol, p3.issues.statusVsNote], [false, 'Tình trạng làm việc', ['An']]);
   });
   test('cấp của dòng: Liên cấp, THPT trong Sheet THCS', () => {
     assert.deepEqual([row(thcs, 'lien.cap').lienCap, row(thcs, 'lien.cap').caps], [true, []]);

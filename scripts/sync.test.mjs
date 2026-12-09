@@ -478,6 +478,72 @@ describe('runSync v2 – lỗi Sheet và chốt chặn', () => {
 });
 
 /* =====================================================================
+ * DS Nhân sự: cột “Tình trạng làm việc” – người đã nghỉ việc / nghỉ sinh không tính vào độ phủ
+ * ===================================================================== */
+describe('runSync v2 – DS Nhân sự có cột “Tình trạng làm việc”', () => {
+  // Thêm cột cuối “Tình trạng làm việc” vào DS Nhân sự Tiểu học (giống Sheet thật) với giá trị theo họ tên.
+  const withStatus = (statusByName) => {
+    const t = tihStaffTable();
+    t.cols.push({ id: 'Z', label: 'Tình trạng làm việc', type: 'string' });
+    t.rows.forEach(r => { const name = r.c[1]?.v; const st = statusByName[name]; r.c.push(st ? { v: st } : null); });
+    return t;
+  };
+  test('“Đã nghỉ việc” / “Nghỉ sinh” → không vào danh sách độ phủ & BGH, được đếm riêng; đổi lại “Đang làm việc” → tính lại', async () => {
+    const { store, src, sync, t } = setup();
+    src.tables[SHEET_TIH][STAFF_TAB] = withStatus({ 'Phạm Văn Hai': 'Đã nghỉ việc', 'Đỗ Thị Ba': 'Nghỉ sinh', 'Võ Thị Thành': 'Đã nghỉ việc', 'Lý Văn Sáu': 'Đang làm việc' });
+    await sync({ trigger: 'cron' });
+    const L = await store.get(scopePath('L_tih'));
+    const names = L.staff.map(x => x.name);
+    assert.ok(!names.includes('Phạm Văn Hai') && !names.includes('Đỗ Thị Ba'), 'GV đã nghỉ không tính vào độ phủ');
+    assert.ok(names.includes('Lý Văn Sáu') && names.includes('Nguyễn Thị Một'));
+    assert.ok(!L.bgh.some(b => b.name === 'Võ Thị Thành'), 'BGH đã nghỉ việc không còn trong danh sách BGH');
+    assert.deepEqual(L.staffOff, { 'Tổ 1': 2 });
+    assert.deepEqual(L.bghOff.map(b => b.name).sort(), ['Lê Đã Nghỉ', 'Võ Thị Thành'].sort(), 'gồm cả người đã ghi “Nghỉ việc …” ở Ghi chú từ trước');
+    const T1 = await store.get(scopePath('T_tih_to-1'));
+    assert.deepEqual([T1.staff.some(x => x.name === 'Phạm Văn Hai'), T1.staffOff], [false, { 'Tổ 1': 2 }]);
+    // Sửa lại Sheet: người nghỉ sinh đã đi làm lại → lượt kiểm tra kế tiếp (không phải cron) tự cập nhật.
+    src.tables[SHEET_TIH][STAFF_TAB] = withStatus({ 'Phạm Văn Hai': 'Đã nghỉ việc', 'Võ Thị Thành': 'Đã nghỉ việc' });
+    t.now += 15 * 60_000;
+    const r = await sync({ trigger: 'webhook' });
+    assert.equal(r.skipped, undefined, 'DS Nhân sự đổi → đồng bộ');
+    const L2 = await store.get(scopePath('L_tih'));
+    assert.ok(L2.staff.some(x => x.name === 'Đỗ Thị Ba'));
+    assert.equal(L2.staffOff['Tổ 1'], 1);
+  });
+  test('giá trị Tình trạng lạ → vẫn xét Ghi chú (người đã ghi nghỉ việc không được cấp lại quyền) + cảnh báo', async () => {
+    const { store, src, sync } = setup();
+    // “Lê Đã Nghỉ” (BGH TiH) đã ghi “Nghỉ việc từ …” ở Ghi chú; cột Tình trạng ghi giá trị lạ.
+    src.tables[SHEET_TIH][STAFF_TAB] = withStatus({ 'Lê Đã Nghỉ': 'Biệt phái', 'Phạm Văn Hai': '-', 'Hoàng Văn Bốn': 'Đang làm việc' });
+    const r = await sync({ trigger: 'cron' });
+    const L = await store.get(scopePath('L_tih'));
+    assert.ok(!L.bgh.some(b => b.name === 'Lê Đã Nghỉ') && L.bghOff.some(b => b.name === 'Lê Đã Nghỉ'));
+    assert.ok(L.staff.some(x => x.name === 'Phạm Văn Hai'));
+    assert.ok(!(await accOf(store, 'danghi')), 'không được cấp lại quyền');
+    const w = (r.warnings || []).find(x => /Tình trạng làm việc/.test(x) && /chưa nhận ra/.test(x));
+    assert.ok(w && w.includes('“Biệt phái”') && w.includes('“-”'), w);
+  });
+  test('“Đang làm việc” không xóa ghi chú nghỉ việc (cảnh báo); “Đã đi làm lại” → tính lại; một người nhiều dòng ghi khác nhau → cảnh báo', async () => {
+    const { store, src, sync } = setup();
+    const t = withStatus({ 'Lê Đã Nghỉ': 'Đang làm việc', 'Phạm Văn Hai': 'Nghỉ sinh' });
+    // Đỗ Thị Ba: Ghi chú còn ghi nghỉ sinh nhưng đã đi làm lại; Phạm Văn Hai có thêm một dòng cũ (cùng mã, có email) điền sẵn “Đang làm việc”.
+    const ba = t.rows.find(r => r.c[1]?.v === 'Đỗ Thị Ba');
+    ba.c[7] = { v: 'Nghỉ sinh 3/2026 – 9/2026' }; ba.c[9] = { v: 'Đã đi làm lại' };
+    const hai = t.rows.find(r => r.c[1]?.v === 'Phạm Văn Hai');
+    t.rows.push({ c: hai.c.map((x, i) => (i === 3 ? { v: 'Tổ 2' } : i === 9 ? { v: 'Đang làm việc' } : x)) });
+    src.tables[SHEET_TIH][STAFF_TAB] = t;
+    const r = await sync({ trigger: 'cron' });
+    const L = await store.get(scopePath('L_tih'));
+    assert.ok(L.bghOff.some(b => b.name === 'Lê Đã Nghỉ') && !(await accOf(store, 'danghi')), 'Ghi chú “Nghỉ việc…” vẫn có hiệu lực');
+    assert.ok(L.staff.some(x => x.name === 'Đỗ Thị Ba'), '“Đã đi làm lại” → tính');
+    assert.ok(!L.staff.some(x => x.name === 'Phạm Văn Hai'), 'một dòng ghi “Nghỉ sinh” → không tính, dù dòng cũ điền sẵn “Đang làm việc”');
+    assert.ok(!(await accOf(store, 'gv.hai')), 'không còn quyền tự động');
+    const ws = r.warnings || [];
+    assert.ok(ws.some(x => /ghi đang làm việc nhưng Ghi chú/.test(x) && x.includes('Lê Đã Nghỉ') && /KHÔNG tính/.test(x)), ws.join('\n'));
+    assert.ok(ws.some(x => /nhiều dòng/.test(x) && x.includes('Phạm Văn Hai – không tính')), ws.join('\n'));
+  });
+});
+
+/* =====================================================================
  * DS Nhân sự: Tổ/Bộ phận “BGH liên cấp” (vd. chuyên viên nhân sự giám sát) → BGH liên cấp
  * ===================================================================== */
 describe('runSync v2 – DS Nhân sự ghi “BGH liên cấp”', () => {

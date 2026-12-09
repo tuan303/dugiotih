@@ -349,6 +349,13 @@ async function syncOnce({ store, fetchTable, cfg, env, trigger, clock, force, lo
         warnings.push(`${label}: không đọc được “DS Nhân sự” (${err}) – ${staffRows.length ? 'dùng bản lưu gần nhất' : 'chưa có bản lưu, tạm thời chưa có quyền tự động cho cấp này'}.`);
       } else {
         staffRows = parsed.rows;
+        // Cột Tình trạng làm việc: giá trị chưa nhận ra, mâu thuẫn với Ghi chú, một người nhiều dòng ghi khác nhau – để người quản trị sửa Sheet.
+        const { unknownStatus = [], statusVsNote = [], mixed = [] } = parsed.issues || {};
+        const col = parsed.statusCol || 'Tình trạng làm việc';
+        const few = (a, n, f) => a.slice(0, n).map(f).join(', ') + (a.length > n ? `, … (+${a.length - n})` : '');
+        if (unknownStatus.length) warnings.push(`${label}: cột “${col}” (DS Nhân sự) có giá trị chưa nhận ra: ${few(unknownStatus, 6, ([v, k]) => `“${v.slice(0, 40)}”${k > 1 ? ` ×${k}` : ''}`)} – các dòng này được xét theo Ghi chú / Thâm niên (có chữ “nghỉ” → không tính). Người đã nghỉ ghi “Đã nghỉ việc” / “Nghỉ sinh”, người đã đi làm lại ghi “Đã đi làm lại”, người đang làm ghi “Đang làm việc” (hoặc để trống).`);
+        if (statusVsNote.length) warnings.push(`${label}: ${statusVsNote.length} nhân sự có cột “${col}” ghi đang làm việc nhưng Ghi chú / Thâm niên có chữ “nghỉ” (${few(statusVsNote, 5, x => x)}) – hệ thống KHÔNG tính những người này; nếu họ đã đi làm lại, ghi “Đã đi làm lại” ở cột “${col}” (hoặc sửa Ghi chú / Thâm niên).`);
+        if (mixed.length) warnings.push(`${label}: ${mixed.length} nhân sự có nhiều dòng trong DS Nhân sự ghi tình trạng khác nhau (${few(mixed, 5, m => `${m.name} – ${m.counted ? 'vẫn tính' : 'không tính'}`)}) – hệ thống theo dòng có email (nếu có); hãy ghi cùng một tình trạng cho mọi dòng của người đó hoặc xóa dòng cũ.`);
         const h = hash53(JSON.stringify(staffRows));
         if (force || h !== prevStaffHashes[cap]) cacheOps.push({ type: 'set', path: staffCachePath(cap), data: { rows: JSON.stringify(staffRows), hash: h, savedAtMs: startMs } });
         staffHashes[cap] = h;
