@@ -10,7 +10,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 import { SCHEMA_VERSION_V2, hash53 } from '../lib/shared.js';
 import {
-  runSync, firestoreStore, readSyncConfig, packGroups, opBytes, MAX_BATCH_BYTES, PATHS, CHUNK_OPTS, LOCK_TTL_MS, WRITE_BATCH,
+  runSync, firestoreStore, readSyncConfig, packGroups, opBytes, MAX_BATCH_BYTES, PATHS, CHUNK_OPTS, LOCK_TTL_MS, WRITE_BATCH, fitBenchState,
   scopePath, chunkPath, accessPath, staffCachePath, DEFAULT_FORM_TAB, DEFAULT_STAFF_TAB,
 } from '../server/sync.js';
 import { authorize, secretEquals, bearerToken, envDomains, envAdmins, isEmailAllowed, splitEmails, splitDomains } from '../server/auth.js';
@@ -582,6 +582,129 @@ describe('runSync v2 – DS Nhân sự ghi “BGH liên cấp”', () => {
     const b = await accOf(store, 'tk.hai');
     assert.equal(b.roles.bghAll, false);
     assert.ok(!b.scopes.some(x => x.startsWith('L_')), 'thư ký: chỉ quyền giáo viên');
+  });
+});
+
+/* =====================================================================
+ * DS Nhân sự là chuẩn về tổ: GV được chuyển tổ trong DS → tiết đã được dự cũng tính cho tổ mới (phiếu vẫn ghi tổ cũ)
+ * ===================================================================== */
+describe('runSync v2 – tổ theo DS Nhân sự', () => {
+  const sauToTo2 = () => tihStaffTable(TIH_STAFF_ROWS.map(r => (r[1] === 'Lý Văn Sáu' ? [r[0], r[1], r[2], 'Tổ 2', r[4], r[5]] : r)));
+  test('chuyển GV sang tổ khác trong DS → lượt đồng bộ kế tiếp chuyển tiết của GV đó (phạm vi cấp, tổ, cá nhân) sang tổ mới', async () => {
+    const { store, src, sync, t } = setup();
+    await sync();
+    const sau = recs => recs.filter(r => r.tn === 'Lý Văn Sáu');
+    assert.deepEqual(sau(await scopeRecords(store, 'L_tih')).map(r => r.tg), ['Tổ 1', 'Tổ 1']);
+    src.tables[SHEET_TIH][STAFF_TAB] = sauToTo2();
+    t.now += 15 * 60_000;
+    const r = await sync({ trigger: 'webhook' });
+    assert.equal(r.skipped, undefined, 'DS Nhân sự đổi → đồng bộ');
+    assert.deepEqual([r.added, r.updated, r.removed], [0, 0, 0], 'chỉ đổi DS Nhân sự: không báo “phiếu mới / được cập nhật”');
+    assert.deepEqual(sau(await scopeRecords(store, 'L_tih')).map(r => [r.tg, r.tgf]), [['Tổ 2', 'Tổ 1'], ['Tổ 2', 'Tổ 1']], 'phiếu ghi “Tổ 1”, DS ghi “Tổ 2” → Tổ 2 (giữ tổ ghi trên phiếu ở tgf)');
+    assert.deepEqual(sau(await scopeRecords(store, 'T_tih_to-1')), [], 'tổ trưởng Tổ 1 không còn thấy tiết của GV đã chuyển tổ');
+    const T1 = await store.get(scopePath('T_tih_to-1'));
+    assert.ok(!T1.staff.some(x => x.name === 'Lý Văn Sáu'));
+    assert.equal((await store.get(scopePath('L_tih'))).staff.find(x => x.name === 'Lý Văn Sáu').group, 'Tổ 2');
+    const pSau = await pIdOf(store, 'gv.sau');
+    assert.deepEqual((await store.get(scopePath(pSau))).tos, { tih: ['Tổ 2'] });
+    assert.ok((await scopeRecords(store, pSau)).every(x => x.tg === 'Tổ 2'));
+  });
+  test('Sheet phiếu lỗi (dùng lại phiếu đã lưu): tổ áp lại theo DS hiện tại từ tổ GHI TRÊN PHIẾU, không từ tổ đã áp lần trước', async () => {
+    const { store, src, sync, t } = setup();
+    src.tables[SHEET_TIH][STAFF_TAB] = sauToTo2();
+    await sync();
+    const sau = recs => recs.filter(r => r.tn === 'Lý Văn Sáu');
+    assert.deepEqual(sau(await scopeRecords(store, 'L_tih')).map(r => r.tg), ['Tổ 2', 'Tổ 2']);
+    // Sheet phiếu Tiểu học lỗi; DS Nhân sự bỏ Lý Văn Sáu → phiếu cũ không còn ghép được ai → về tổ ghi trên phiếu (Tổ 1)
+    t.now += 3_600_000;
+    src.fail[`${SHEET_TIH}/${FORM_TAB}`] = Object.assign(new Error('Không có quyền đọc Google Sheet (tab “Câu trả lời biểu mẫu 1”).'), { expose: true });
+    src.tables[SHEET_TIH][STAFF_TAB] = tihStaffTable(TIH_STAFF_ROWS.filter(r => r[1] !== 'Lý Văn Sáu'));
+    const r = await sync();
+    assert.equal(r.levels.tih.stale, true);
+    assert.deepEqual(sau(await scopeRecords(store, 'L_tih')).map(x => [x.tg, 'tgf' in x, x.tp]), [['Tổ 1', false, ''], ['Tổ 1', false, '']]);
+    assert.equal(sau(await scopeRecords(store, 'T_tih_to-1')).length, 2, 'tổ trưởng Tổ 1 thấy lại theo tổ ghi trên phiếu');
+  });
+
+  test('kho ĐÃ công bố số liệu đối sánh: chuyển GV sang tổ khác → TB tổ cũ GIỮ số đã công bố (quy tắc “giữ” – chỉ tính lại khi có đủ phiếu mới)', async () => {
+    const { store, src, sync, t } = setup();
+    await sync();
+    const b0 = (await store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'];
+    assert.equal(b0.teachers, 3);
+    assert.ok(!b0.suppressed, 'đã công bố');
+    src.tables[SHEET_TIH][STAFF_TAB] = sauToTo2();
+    t.now += 15 * 60_000;
+    await sync({ trigger: 'webhook' });
+    assert.deepEqual((await store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'], b0, 'không công bố lại (tránh suy ra điểm của GV vừa chuyển tổ)');
+    t.now += 7 * 864e5;
+    await sync({ trigger: 'cron' });
+    assert.deepEqual((await store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'], b0, 'tuần sau, chưa có phiếu mới → vẫn giữ');
+  });
+
+  test('chuyển NGƯỜI DỰ sang tổ khác trong DS: tổ người dự đổi theo (tổ ghi trên phiếu giữ ở ogf), không báo “phiếu được cập nhật”, phạm vi cá nhân không có tgf/ogf; Sheet phiếu lỗi → phiếu đã lưu áp lại từ tổ ghi trên phiếu', async () => {
+    const { store, src, sync, t } = setup();
+    await sync();
+    const su = recs => recs.filter(r => r.on === 'Trần Thị Sử');
+    assert.deepEqual(su(await scopeRecords(store, 'L_thcs')).map(r => [r.og, 'ogf' in r]), Array(3).fill(['Tổ KHXH', false]));
+    src.tables[SHEET_THCS][STAFF_TAB] = thcsStaffTable(THCS_STAFF_ROWS.map(r => (r[1] === 'Trần Thị Sử' ? [r[0], r[1], r[2], 'Tổ Toán THCS', r[4], r[5]] : r)));
+    t.now += 15 * 60_000;
+    const r = await sync({ trigger: 'webhook' });
+    assert.deepEqual([r.added, r.updated, r.removed], [0, 0, 0], 'chỉ đổi DS Nhân sự');
+    assert.deepEqual(su(await scopeRecords(store, 'L_thcs')).map(x => [x.og, x.ogf]), Array(3).fill(['Tổ Toán', 'Tổ KHXH']));
+    const mine = await scopeRecords(store, await pIdOf(store, 'gv.su'));
+    assert.ok(mine.length && mine.every(x => !('tgf' in x) && !('ogf' in x) && x.og === 'Tổ Toán'), 'phạm vi cá nhân: tổ theo DS, không có tổ gốc');
+    // Sheet phiếu THCS lỗi; DS bỏ Trần Thị Sử → phiếu đã lưu không còn ghép được người dự → tổ ghi trên phiếu (Tổ KHXH)
+    t.now += 3_600_000;
+    src.fail[`${SHEET_THCS}/${FORM_TAB}`] = Object.assign(new Error('Không có quyền đọc Google Sheet (tab “Câu trả lời biểu mẫu 1”).'), { expose: true });
+    src.tables[SHEET_THCS][STAFF_TAB] = thcsStaffTable(THCS_STAFF_ROWS.filter(x => x[1] !== 'Trần Thị Sử'));
+    const r2 = await sync();
+    assert.equal(r2.levels.thcs.stale, true);
+    assert.deepEqual(su(await scopeRecords(store, 'L_thcs')).map(x => [x.og, 'ogf' in x]), Array(3).fill(['Tổ KHXH', false]));
+  });
+
+  test('DS chuyển cả nhóm GV sang tổ MỚI (đổi tên / tách tổ): phiếu đã công bố ở lại TB tổ cũ (tổ cũ giữ số cũ), TB tổ mới chỉ tính phiếu mới – không lấy hiệu suy ra điểm của GV ở lại', async () => {
+    const { store, src, sync, t } = setup();
+    // Tổ 1 theo phiếu: Hai, Ba, Sáu + một GV chưa có trong DS (phiếu giữ tổ ghi trên phiếu)
+    const newbie = i => tihRow(500 + i, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 109999, tg: 'Tổ 1', teachCol: 'to1', tn: 'Người Mới Toanh', sc: [1, 2, 1] });
+    src.tables[SHEET_TIH][FORM_TAB].rows.push(newbie(0), newbie(1));
+    await sync();
+    const b1 = async () => (await store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'];
+    const b0 = await b1();
+    assert.deepEqual([b0.teachers, !!b0.suppressed], [4, false]);
+    const to9 = new Set(['Phạm Văn Hai', 'Đỗ Thị Ba', 'Lý Văn Sáu']);
+    src.tables[SHEET_TIH][STAFF_TAB] = tihStaffTable(TIH_STAFF_ROWS.map(r => (to9.has(r[1]) ? [r[0], r[1], r[2], 'Tổ 9', r[4], r[5]] : r)));
+    t.now += 15 * 60_000;
+    await sync({ trigger: 'webhook' });
+    const pHai = await pIdOf(store, 'gv.hai');
+    const b9 = async () => (await store.get(scopePath(pHai))).benchmarks.tos.tih['Tổ 9'];
+    assert.deepEqual((await store.get(scopePath(pHai))).tos, { tih: ['Tổ 9'] });
+    let w = await b9();
+    assert.deepEqual([w.suppressed, w.moved, w.n, w.avg], [true, true, 0, undefined], 'tổ mới: phiếu đã công bố ở lại Tổ 1');
+    assert.deepEqual(await b1(), b0, 'tổ cũ giữ số cũ');
+    // 5 phiếu mới của 3 GV Tổ 9 → tuần sau công bố, chỉ gồm 5 phiếu đó
+    const day36 = 36 * 1440; // tsCell: 01/09 07:00 + i phút → 07/10
+    const fresh = [100131, 100132, 100136, 100131, 100132].map((tm, j) => tihRow(day36 + j, { ...TIH_OBSERVERS[0], tm, tg: 'Tổ 1', teachCol: 'to1', tn: TIH_TEACHERS.find(x => x.tm === tm).tn }));
+    src.tables[SHEET_TIH][FORM_TAB].rows.push(...fresh.slice(0, 4));
+    t.now += 7 * 864e5;
+    await sync({ trigger: 'cron' });
+    assert.deepEqual([(await b9()).suppressed, (await b9()).n], [true, 4], '4 phiếu mới → chưa đủ 5 phiếu');
+    src.tables[SHEET_TIH][FORM_TAB].rows.push(fresh[4]);
+    await sync({ trigger: 'webhook' });
+    w = await b9();
+    assert.ok(!w.suppressed && w.moved && w.n === 5 && w.teachers === 3, JSON.stringify(w));
+    assert.deepEqual(await b1(), b0, 'Tổ 1 vẫn giữ số cũ (không có phiếu mới)');
+    const st = JSON.parse((await store.get(PATHS.state)).bench);
+    assert.ok(!st['T|tih|Tổ 9'].ids.some(id => st['T|tih|Tổ 1'].ids.includes(id)), 'hai tổ không chung phiếu');
+  });
+
+  test('số liệu đối sánh của tổ tính theo tổ trong DS', async () => {
+    const before = setup();
+    await before.sync();
+    assert.equal((await before.store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'].teachers, 3);
+    const after = setup();
+    after.src.tables[SHEET_TIH][STAFF_TAB] = sauToTo2();
+    await after.sync();
+    const b = (await after.store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'];
+    assert.deepEqual([b.teachers, b.suppressed], [2, true], 'Tổ 1 còn 2 GV được dự → không công bố');
   });
 });
 
@@ -1327,5 +1450,24 @@ describe('firestoreStore (Firestore giả lập)', () => {
     assert.ok(typeof FieldValue.serverTimestamp === 'function');
     // listIds cho collection con
     assert.deepEqual(await store.listIds('v2_scopes/L_tih/chunks'), ['c000']);
+  });
+});
+
+describe('fitBenchState – v2_config/state không vượt 1 MiB', () => {
+  const rec = { at: '2026-10-05 00:00:00', sy: 2026, nc: 3, lv: 'x', b: { n: 9 } };
+  const st = { 'L|thcs': { ...rec, ids: Array.from({ length: 50 }, (_, i) => `l${i}`) }, 'T|thcs|Tổ Toán': { ...rec, ids: Array.from({ length: 50 }, (_, i) => `t${i}`) } };
+  test('nhỏ → giữ nguyên', () => {
+    const w = [];
+    assert.equal(fitBenchState(st, w), st);
+    assert.deepEqual(w, []);
+  });
+  test('quá lớn → bỏ khóa nhóm CẤP, giữ khóa nhóm TỔ, có cảnh báo', () => {
+    const w = [];
+    const out = fitBenchState(st, w, 600);
+    assert.equal(out['L|thcs'].ids, undefined);
+    assert.deepEqual(out['L|thcs'].b, rec.b);
+    assert.equal(out['T|thcs|Tổ Toán'].ids.length, 50);
+    assert.equal(w.length, 1);
+    assert.match(w[0], /bỏ khóa phiếu của nhóm cấp/);
   });
 });

@@ -144,7 +144,9 @@ export function createHandler(deps = {}) {
         log,
       });
       if (result.debug) result.timing = { fetchMs: result.debug.fetchMs, parseMs: result.debug.parseMs, writeMs: result.debug.writeMs, batches: result.debug.batches };
-      log.info?.(`[sync] ${auth.trigger}: ${result.partial ? 'dở dang' : result.skipped || 'xong'} trong ${result.durationMs} ms`, result.timing || '');
+      // Số phiếu ghi tổ khác DS Nhân sự (đã tính theo DS) – chỉ ghi log (số đếm), không trả về trình duyệt.
+      const dsTo = Object.entries(result.debug?.stats?.match || {}).filter(([, m]) => m?.dsTo?.tg || m?.dsTo?.og).map(([c, m]) => `${c} ${m.dsTo.tg}/${m.dsTo.og}`).join(', ');
+      log.info?.(`[sync] ${auth.trigger}: ${result.partial ? 'dở dang' : result.skipped || 'xong'} trong ${result.durationMs} ms`, result.timing || '', ...(dsTo ? [`· phiếu đổi tổ theo DS Nhân sự (GV dạy/người dự): ${dsTo}`] : []));
       if (result.warnings?.length) log.warn('[sync] cảnh báo:', result.warnings.join(' | '));
       const status = result.skipped === 'locked' ? 409 : (result.ok === false && result.skipped === 'recent') ? 429 : 200;
       const minimal = !!auth.email && !auth.admin && !auth.viewer;

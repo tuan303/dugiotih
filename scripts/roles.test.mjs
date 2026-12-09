@@ -3,11 +3,11 @@
 // BGH cấp chỉ thấy cấp mình, phạm vi cá nhân không lộ email/mã của người khác.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFormTable, parseStaffTable, fold, nameKey, TO_BGH, LEVELS, LEVELS_SIG } from '../lib/shared.js';
+import { parseFormTable, parseStaffTable, fold, nameKey, TO_BGH, TO_OTHER, LEVELS, LEVELS_SIG } from '../lib/shared.js';
 import { resolveAccess, parseRolesTable, parseRoleName } from '../server/roles.js';
 import {
   buildScopes, benchmark, makeMatcher, personRecord, MIN_BENCH_TEACHERS, levelStaff, scopeIdTo, effectiveTo,
-  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES,
+  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES, benchGroupId,
 } from '../server/scopes.js';
 import { hydrate } from '../lib/shared.js';
 import {
@@ -92,7 +92,7 @@ function scenario({ tihRows, thcsRows, roles = [], env = {}, thpt = false, tihSt
   };
   const rolesRows = parseRolesTable(rolesTable(roles)).rows;
   const res = resolveAccess({ levels, rolesRows, env });
-  const scopes = buildScopes({ levels, people: res.people, tos: res.tos, recKeys: res.recKeys, rowKey: res.rowKey });
+  const scopes = buildScopes({ levels, people: res.people, tos: res.tos, recKeys: res.recKeys, rowKey: res.rowKey, rowTo: res.rowTo });
   const scope = id => scopes.find(s => s.id === id);
   const recsOf = id => scope(id).chunks.flatMap(c => JSON.parse(c.data));
   const acc = local => res.access[local.includes('@') ? local : em(local)];
@@ -411,36 +411,364 @@ describe('Phạm vi – nội dung và quyền riêng tư', () => {
   });
 });
 
-describe('Tổ thực tế (DS Nhân sự lạc hậu so với biểu mẫu)', () => {
+describe('Tổ theo DS Nhân sự (DS là chuẩn, kể cả khi biểu mẫu ghi tổ khác)', () => {
   const m = (cap, tg, og, rel) => ({ rec: { cap, tg, og }, rel });
-  test('biểu mẫu từng ghi đúng tổ trong DS → giữ tổ của DS', () => {
-    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ KHXH', '', 't')], 'thcs', ['Tổ KHXH']), 'Tổ KHXH');
-  });
-  test('biểu mẫu CHƯA BAO GIỜ ghi tổ của DS → tổ ghi nhiều nhất trong biểu mẫu', () => {
-    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ Ngữ văn', '', 'to'), m('thcs', 'Tổ Toán', '', 't')], 'thcs', ['Tổ KHXH']), 'Tổ Ngữ văn');
-  });
-  test('chưa được dự → theo tổ khi đi dự; chưa có phiếu → tổ trong DS; bỏ BGH và cấp khác', () => {
-    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', 'Tổ Ngữ văn', 'o')], 'thcs', ['Tổ KHXH']), 'Tổ Ngữ văn');
+  test('effectiveTo: có MỘT tổ hợp lệ trong DS → tổ đó, dù biểu mẫu ghi tổ khác / chưa có phiếu / phiếu ở cấp khác', () => {
+    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ Ngữ văn', '', 'to'), m('thcs', 'Tổ Toán', '', 't')], 'thcs', ['Tổ KHXH']), 'Tổ KHXH');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', 'Tổ Ngữ văn', 'o')], 'thcs', ['Tổ KHXH']), 'Tổ KHXH');
     assert.equal(effectiveTo([m('tih', 'Tổ 1', '', 't')], 'thcs', ['Tổ KHXH']), 'Tổ KHXH');
-    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', TO_BGH, 'o')], 'thcs', []), '');
     assert.equal(effectiveTo([], 'thcs', 'Tổ Toán'), 'Tổ Toán');
+    assert.equal(effectiveTo([], 'thcs', ['Tổ KHCN', 'Tổ KHCN', TO_BGH, TO_OTHER]), 'Tổ KHCN', 'trùng lặp / BGH / “Khác” không tính là tổ khác');
   });
-  test('độ phủ của phạm vi cấp dùng tổ thực tế', () => {
+  test('effectiveTo: NHIỀU tổ trong DS → tổ được ghi nhiều nhất khi dạy, rồi khi đi dự; biểu mẫu không ghi tổ nào trong số đó → tổ đầu tiên', () => {
+    const own = ['Tổ Toán', 'Tổ KHCN'];
+    assert.equal(effectiveTo([m('thcs', 'Tổ KHCN', '', 't'), m('thcs', 'Tổ KHCN', '', 'to'), m('thcs', 'Tổ Toán', '', 't')], 'thcs', own), 'Tổ KHCN');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ Toán', 'Tổ KHCN', 'o')], 'thcs', own), 'Tổ KHCN', 'tổ khi dạy không thuộc DS → xét tổ khi đi dự');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('tih', 'Tổ KHCN', '', 't')], 'thcs', own), 'Tổ Toán');
+    // tổ đầu tiên trong DS là KHCN (cũng đứng trước theo chữ cái) → chỉ số lần ghi và thứ tự dạy → đi dự quyết định
+    const own2 = ['Tổ KHCN', 'Tổ Toán'];
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', '', 't'), m('thcs', 'Tổ Toán', '', 't'), m('thcs', 'Tổ KHCN', '', 't')], 'thcs', own2), 'Tổ Toán', 'ghi nhiều nhất, không theo chữ cái');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', '', 't'), m('thcs', 'Tổ Ngữ văn', 'Tổ KHCN', 'o'), m('thcs', 'Tổ Ngữ văn', 'Tổ KHCN', 'o')], 'thcs', own2), 'Tổ Toán', 'khi dạy trước khi đi dự, dù đi dự nhiều hơn');
+  });
+  test('effectiveTo: KHÔNG có tổ hợp lệ trong DS (BGH, “Khác”, không có tên) → tổ biểu mẫu ghi nhiều nhất khi dạy, chưa được dự thì khi đi dự', () => {
+    assert.equal(effectiveTo([m('thcs', 'Tổ Ngữ văn', '', 't'), m('thcs', 'Tổ Ngữ văn', '', 'to'), m('thcs', 'Tổ Toán', '', 't')], 'thcs', [TO_BGH]), 'Tổ Ngữ văn');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', 'Tổ Ngữ văn', 'o')], 'thcs', []), 'Tổ Ngữ văn');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', TO_BGH, 'o')], 'thcs', [TO_OTHER]), '');
+    assert.equal(effectiveTo([m('tih', 'Tổ 1', '', 't')], 'thcs', []), '', 'phiếu của cấp khác không tính');
+    assert.equal(effectiveTo([m('thcs', 'Tổ Toán', '', 't'), m('thcs', 'Tổ Ngữ văn', 'Tổ KHCN', 'o'), m('thcs', 'Tổ Ngữ văn', 'Tổ KHCN', 'o')], 'thcs', []), 'Tổ Toán', 'khi dạy trước khi đi dự');
+  });
+  test('GV ghi “Tổ Xã hội THCS” trong DS, biểu mẫu ghi “Tổ Ngữ văn” → độ phủ, tiết được dự, phạm vi tổ trưởng và số liệu cá nhân đều theo DS', () => {
     const S = scenario({
       thcsRows: [thcsRow(0, { oe: em('totruong.van'), om: 101611, og: 'Tổ Ngữ văn', obsCol: 'van', on: 'Nguyễn Thị Văn', tm: 100655, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Nguyễn Thị Khối' })],
+      roles: [[em('gv.su'), 'Tổ trưởng', 'THCS', 'Tổ KHXH']],
     });
     const staff = S.scope('L_thcs').doc.staff;
-    assert.equal(staff.find(x => x.name === 'Nguyễn Thị Khối').group, 'Tổ Ngữ văn', 'DS ghi “Tổ Xã hội THCS”, biểu mẫu ghi “Tổ Ngữ văn”');
-    assert.equal(staff.find(x => x.name === 'Lê Phương Địa').group, 'Tổ KHXH', 'chưa có phiếu → giữ tổ của DS');
-    assert.ok(S.scope('T_thcs_to-ngu-van').doc.staff.some(x => x.name === 'Nguyễn Thị Khối'));
+    assert.equal(staff.find(x => x.name === 'Nguyễn Thị Khối').group, 'Tổ KHXH');
+    assert.equal(staff.find(x => x.name === 'Lê Phương Địa').group, 'Tổ KHXH');
+    const [r] = S.recsOf('L_thcs');
+    assert.deepEqual([r.tn, r.tg, r.og], ['Nguyễn Thị Khối', 'Tổ KHXH', 'Tổ Ngữ văn'], 'tổ GV dạy theo DS; tổ người dự đã đúng DS → giữ');
+    assert.ok(S.recsOf('T_thcs_to-khxh').some(x => x.id === r.id), 'tổ trưởng KHXH thấy tiết của GV tổ mình');
+    assert.ok(S.scope('T_thcs_to-khxh').doc.staff.some(x => x.name === 'Nguyễn Thị Khối'));
+    assert.ok(!S.recsOf('T_thcs_to-ngu-van').some(x => x.id === r.id), 'tổ trưởng Ngữ văn không thấy tiết của GV tổ khác qua phạm vi tổ');
+    assert.ok(!S.scope('T_thcs_to-ngu-van').doc.staff.some(x => x.name === 'Nguyễn Thị Khối'));
+    assert.ok(S.pRecs('totruong.van').some(x => x.id === r.id && x.tg === 'Tổ KHXH'), 'người dự vẫn thấy phiếu mình đã chấm (tổ GV dạy theo DS)');
+    assert.deepEqual(S.pScope('khoi').doc.tos, { thcs: ['Tổ KHXH'] });
+    assert.ok(S.pRecs('khoi').every(x => x.tg === 'Tổ KHXH'));
+    assert.deepEqual(S.res.stats.match.thcs.dsTo, { tg: 1, og: 0 });
   });
-  test('người ĐÃ NGHỈ có hai dòng DS (dòng cũ “Tổ Xã hội”, dòng mới ghi nghỉ việc) → đếm một lần, đúng tổ thực tế theo phiếu', () => {
+  test('tổ người dự theo DS; người dự ghi “Ban Giám Hiệu”, người không có tổ hợp lệ trong DS (BGH) và phiếu chưa ghép giữ tổ ghi trên phiếu', () => {
+    const S = scenario({
+      thcsRows: [
+        // 0: GV KHXH (DS) ghi tổ người dự “Tổ Toán” → Tổ KHXH
+        thcsRow(0, { oe: em('gv.su'), om: 101601, og: 'Tổ Toán', obsCol: 'toan', on: 'Trần Thị Sử', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' }),
+        // 1: GV KHXH ghi người dự “Ban Giám Hiệu” → giữ (lượt BGH tính riêng)
+        thcsRow(1, { oe: em('gv.su'), om: 101601, og: 'Ban Giám Hiệu', obsCol: 'bgh', on: 'Trần Thị Sử', tm: 100082, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Phạm Văn Toán Hai' }),
+        // 2: TV BGH (DS “Ban Giám hiệu THCS”) dự, ghi “Tổ KHCN”; GV dạy là chính TV BGH ở phiếu 3
+        thcsRow(2, { oe: em('tv.bgh'), om: 100575, og: 'Tổ KHCN', obsCol: 'khcn', on: 'Nguyễn Thị Kiều', tm: 100083, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Vũ Thị Toán Ba' }),
+        // 3: TV BGH được dự, phiếu ghi “Tổ KHCN” → giữ (BGH không phải tổ chuyên môn)
+        thcsRow(3, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100575, tg: 'Tổ KHCN', teachCol: 'khcn', tn: 'Nguyễn Thị Kiều' }),
+        // 4: GV chưa có trong DS → giữ tổ ghi trên phiếu
+        thcsRow(4, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 109999, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Người Mới Toanh' }),
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => [r.tg, r.og]), [
+      ['Tổ Toán', 'Tổ KHXH'], ['Tổ Toán', TO_BGH], ['Tổ Toán', 'Tổ KHCN'], ['Tổ KHCN', 'Tổ Toán'], ['Tổ Ngữ văn', 'Tổ Toán'],
+    ]);
+    assert.equal(recs.filter(r => hydrate(r, S.thcs.crit).isBGH).length, 1, 'lượt BGH giữ nguyên');
+    assert.deepEqual(S.res.stats.match.thcs.dsTo, { tg: 0, og: 1 });
+  });
+  test('GV có NHIỀU tổ trong DS: phiếu ghi một trong các tổ đó → giữ; ghi tổ khác → tổ được ghi nhiều nhất (cũng là tổ trong độ phủ)', () => {
+    const thcsStaff = [...THCS_STAFF_ROWS, [100081, 'Đỗ Thị Ánh', 'THCS', 'Tổ KHCN THCS', 'Giáo viên KHTN', em('gv.anh')]];
+    const row = (i, tg) => thcsRow(i, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100081, tg, teachCol: 'toan', tn: 'Đỗ Thị Ánh' });
+    const S = scenario({ thcsStaff, thcsRows: [row(0, 'Tổ KHCN'), row(1, 'Tổ Toán'), row(2, 'Tổ KHCN'), row(3, 'Tổ Ngữ văn')] });
+    assert.deepEqual(S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1)).map(r => r.tg), ['Tổ KHCN', 'Tổ Toán', 'Tổ KHCN', 'Tổ KHCN']);
+    assert.equal(S.scope('L_thcs').doc.staff.find(x => x.name === 'Đỗ Thị Ánh').group, 'Tổ KHCN');
+    assert.deepEqual(S.pScope('gv.anh').doc.tos, { thcs: ['Tổ KHCN'] });
+    // tổ ghi nhiều nhất là Toán (đứng SAU KHCN theo chữ cái) → Toán
+    const S2 = scenario({ thcsStaff, thcsRows: [row(0, 'Tổ Toán'), row(1, 'Tổ KHCN'), row(2, 'Tổ Toán'), row(3, 'Tổ Ngữ văn')] });
+    assert.deepEqual(S2.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1)).map(r => r.tg), ['Tổ Toán', 'Tổ KHCN', 'Tổ Toán', 'Tổ Toán']);
+    assert.equal(S2.scope('L_thcs').doc.staff.find(x => x.name === 'Đỗ Thị Ánh').group, 'Tổ Toán');
+    assert.deepEqual(S2.pScope('gv.anh').doc.tos, { thcs: ['Tổ Toán'] });
+  });
+  test('người dự = người gửi phiếu khi ô người dự để trống / ghi họ tên của chính họ (không mã) / ghi mã của chính họ (họ tên gõ sai); email không khớp ai → người dự ghép theo họ tên (mã gõ sai). Tổ người dự đều theo DS, cùng MỘT dòng ở tab người dự', () => {
+    const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+    const S = scenario({
+      thcsRows: [
+        thcsRow(0, { oe: em('gv.su'), om: null, og: 'Tổ Toán', obsCol: 'khxh', on: '', ...teach }),
+        thcsRow(1, { oe: em('gv.su'), om: null, og: 'Tổ Toán', obsCol: 'khxh', on: 'Trần Thị Sử', ...teach }),
+        thcsRow(2, { oe: em('gv.su'), om: 101601, og: 'Tổ Toán', obsCol: 'khxh', on: 'Trần Sử', ...teach }),
+        thcsRow(3, { oe: em('khong.co.trong.ds'), om: 101699, og: 'Tổ Toán', obsCol: 'khxh', on: 'Trần Thị Sử', ...teach }),
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => r.og), ['Tổ KHXH', 'Tổ KHXH', 'Tổ KHXH', 'Tổ KHXH']);
+    assert.deepEqual(S.res.stats.match.thcs.dsTo, { tg: 0, og: 4 });
+    assert.equal(new Set(recs.map(r => hydrate(r, S.thcs.crit).ok)).size, 1, 'một người dự → một dòng');
+    assert.deepEqual(S.pRecs('gv.su').map(r => [r.rel, r.og]), Array(4).fill(['o', 'Tổ KHXH']));
+  });
+  test('phiếu GỬI HỘ giữa hai người TRÙNG họ tên (ô người dự ghi mã + họ tên của người kia): tổ người dự theo người được ghi, không theo người gửi', () => {
+    // hai “Ninh Thị Lan Anh”: lananh1 (mã 100657, Tổ KHCN) và lananh2 (mã 101210) – DS chuyển lananh2 sang Tổ Toán
+    const thcsStaff = THCS_STAFF_ROWS.map(r => (r[5] === em('lananh2') ? [r[0], r[1], r[2], 'Tổ Toán THCS', r[4], r[5]] : r));
+    const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+    const S = scenario({
+      thcsStaff,
+      thcsRows: [
+        thcsRow(0, { oe: em('lananh1'), om: 101210, og: 'Tổ KHCN', obsCol: 'toan', on: 'Ninh Thị Lan Anh', ...teach }), // lananh1 gửi hộ lananh2
+        thcsRow(1, { oe: em('lananh1'), om: 100657, og: 'Tổ Toán', obsCol: 'toan', on: 'Ninh Thị Lan Anh', ...teach }), // tự gửi (mã của mình)
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ Toán', 'Tổ KHCN'], ['Tổ KHCN', 'Tổ Toán']]);
+  });
+  test('người gửi ghi MÃ CỦA MÌNH nhưng họ tên người khác (gửi hộ, quen tay gõ mã): không lấy tổ của người gửi – giữ tổ ghi trên phiếu', () => {
+    const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+    const S = scenario({
+      thcsRows: [
+        // trợ lý (Văn phòng) gửi hộ Nguyễn Thị Toán (Tổ Toán), ô mã ghi mã của trợ lý
+        thcsRow(0, { oe: em('troly'), om: 101700, og: 'Tổ KHCN', obsCol: 'toan', on: 'Nguyễn Thị Toán', ...teach }),
+        // mã của mình + họ tên gõ sai (không khớp ai, giống họ tên của mình) → vẫn là tự dự → tổ của người gửi
+        thcsRow(1, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: 'Lê Trợ Lí', ...teach }),
+        // mã của mình + họ tên khách mời / gõ sai họ tên NGƯỜI KHÁC (không khớp ai, không giống họ tên của mình) → giữ
+        thcsRow(2, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: 'Hoàng Khách Mời', ...teach }),
+        thcsRow(3, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toám', ...teach }),
+        // mã của mình, để trống họ tên → tự dự
+        thcsRow(4, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: '', ...teach }),
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ KHCN', undefined], ['Văn phòng', 'Tổ Toán'], ['Tổ Toán', undefined], ['Tổ Toán', undefined], ['Văn phòng', 'Tổ Toán']]);
+  });
+  test('họ tên người dự so khớp GIỮ dấu thanh như bộ ghép: người gửi “Thúy” ghi “Thủy” (người khác) → không phải tự dự', () => {
+    const thcsStaff = [...THCS_STAFF_ROWS,
+      [101710, 'Phạm Thị Thúy', 'THCS', 'Tổ KHCN THCS', 'Giáo viên Sinh học', em('thuy.sac')],
+      [101711, 'Phạm Thị Thủy', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thuy.hoi')]];
+    const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+    const S = scenario({
+      thcsStaff,
+      thcsRows: [
+        // Thúy gửi hộ Thủy, ghi mã + họ tên của Thủy → người dự là Thủy (Tổ Toán)
+        thcsRow(0, { oe: em('thuy.sac'), om: 101711, og: 'Tổ KHCN', obsCol: 'toan', on: 'Phạm Thị Thủy', ...teach }),
+        // Thúy ghi họ tên của Thủy, không mã → Thủy chỉ khớp theo họ tên (không ghép thêm) → không xác định được người dự → giữ tổ trên phiếu
+        thcsRow(1, { oe: em('thuy.sac'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Phạm Thị Thủy', ...teach }),
+        // Thúy ghi họ tên của chính mình, không mã → tự dự → tổ của Thúy (KHCN)
+        thcsRow(2, { oe: em('thuy.sac'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Phạm Thị Thúy', ...teach }),
+        // Thúy gõ họ tên KHÔNG DẤU (trùng cả Thúy và Thủy) → theo người gửi → tổ của Thúy
+        thcsRow(3, { oe: em('thuy.sac'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Pham Thi Thuy', ...teach }),
+        // … kèm mã của Thủy → người dự là Thủy, không phải Thúy (không ghép được theo mã + họ tên) → giữ tổ trên phiếu
+        thcsRow(4, { oe: em('thuy.sac'), om: 101711, og: 'Tổ Toán', obsCol: 'toan', on: 'Pham Thi Thuy', ...teach }),
+        // trợ lý (không phải Thúy hay Thủy) gõ “Pham Thi Thuy” kèm mã của CHÍNH MÌNH → họ tên đó chỉ của người khác → giữ
+        thcsRow(5, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: 'Pham Thi Thuy', ...teach }),
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ Toán', 'Tổ KHCN'], ['Tổ Toán', undefined], ['Tổ KHCN', 'Tổ Toán'], ['Tổ KHCN', 'Tổ Toán'], ['Tổ Toán', undefined], ['Tổ Toán', undefined]]);
+  });
+  test('người được danh sách độ phủ xếp vào BGH (chức danh BGH liên cấp ở dòng Tổ Toán; hai dòng Tổ Toán + BGH): phiếu GIỮ tổ ghi trên phiếu, không vào phạm vi Tổ Toán', () => {
+    const vp = [101703, 'Phạm Kiêm Nhiệm', 'THCS', 'Tổ Toán THCS', 'Phó Tổng hiệu trưởng', em('pho.tong')];
+    const dual = order => [[101704, 'Lê Hai Vai', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('hai.vai')],
+      [101704, 'Lê Hai Vai', 'THCS', 'Ban Giám hiệu THCS', 'Phó Hiệu trưởng', em('hai.vai')]][order === 'bgh-last' ? 'slice' : 'reverse']();
+    const rows = [
+      thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 101703, tg: 'Ban Giám Hiệu', teachCol: 'toan', tn: 'Phạm Kiêm Nhiệm' }),
+      thcsRow(1, { oe: em('pho.tong'), om: 101703, og: 'Tổ KHCN', obsCol: 'toan', on: 'Phạm Kiêm Nhiệm', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' }),
+      thcsRow(2, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 101704, tg: 'Ban Giám Hiệu', teachCol: 'toan', tn: 'Lê Hai Vai' }),
+    ];
+    const S = scenario({ thcsStaff: [...THCS_STAFF_ROWS, vp, ...dual('bgh-last')], thcsRows: rows });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => [r.tg, r.og, 'tgf' in r || 'ogf' in r]), [['Ban Giám Hiệu', 'Tổ Toán', false], ['Tổ Toán', 'Tổ KHCN', false], ['Ban Giám Hiệu', 'Tổ Toán', false]]);
+    const L = S.scope('L_thcs').doc;
+    for (const name of ['Phạm Kiêm Nhiệm', 'Lê Hai Vai']) {
+      assert.ok(L.bgh.some(x => x.name === name) && !L.staff.some(x => x.name === name), `${name}: thuộc BGH trong danh sách độ phủ`);
+      assert.ok(!S.recsOf('T_thcs_to-toan').some(r => r.tn === name), `${name}: tổ trưởng Toán không thấy`);
+    }
+    // dòng Tổ Toán là dòng đại diện (đứng sau) → GV Tổ Toán ở độ phủ → phiếu cũng theo Tổ Toán
+    const S2 = scenario({ thcsStaff: [...THCS_STAFF_ROWS, ...dual('toan-last')], thcsRows: [rows[2]] });
+    assert.equal(S2.scope('L_thcs').doc.staff.find(x => x.name === 'Lê Hai Vai').group, 'Tổ Toán');
+    assert.deepEqual(S2.recsOf('L_thcs').map(r => [r.tg, r.tgf]), [['Tổ Toán', 'Ban Giám Hiệu']]);
+    // vừa ở BGH (dòng KHÔNG mã) vừa có dòng độ phủ Tổ Toán (có mã) – cùng email → có tên ở cả hai danh sách → phiếu theo dòng độ
+    // phủ (Tổ Toán): tổ trưởng Toán thấy các tiết đó, không báo nhầm “chưa được dự”
+    for (const bghRow of [[null, 'Lê Hai Vai', 'THCS', 'Ban Giám hiệu THCS', 'Phó Hiệu trưởng', em('hai.vai')], [null, 'Lê Hai Vai', 'THCS', 'Tổ Toán THCS', 'Phó Tổng hiệu trưởng', em('hai.vai')]]) {
+      const lesson = thcsRow(3, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 101704, tg: 'Tổ Ngữ văn', teachCol: 'toan', tn: 'Lê Hai Vai' });
+      const S3 = scenario({ thcsStaff: [...THCS_STAFF_ROWS, bghRow, [101704, 'Lê Hai Vai', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('hai.vai')]], thcsRows: [lesson] });
+      const L3 = S3.scope('L_thcs').doc;
+      assert.ok(L3.bgh.some(x => x.name === 'Lê Hai Vai') && L3.staff.some(x => x.name === 'Lê Hai Vai' && x.group === 'Tổ Toán'), 'có tên ở cả hai danh sách');
+      assert.deepEqual(S3.recsOf('L_thcs').map(r => [r.tg, r.tgf]), [['Tổ Toán', 'Tổ Ngữ văn']]);
+      assert.equal(S3.recsOf('T_thcs_to-toan').length, 1, 'tổ trưởng Toán thấy tiết');
+    }
+  });
+  test('người chỉ đi dự, không có tổ hợp lệ trong DS (Tổ/Bộ phận trống): tổ = tổ người dự ghi nhiều nhất – ở độ phủ, “Của tôi” và trên phiếu', () => {
+    const thcsStaff = [...THCS_STAFF_ROWS, [101702, 'Đặng Không Tổ', 'THCS', '', 'Giáo viên', em('gv.khongto')]];
+    const obs = (i, og) => thcsRow(i, { oe: em('gv.khongto'), om: 101702, og, obsCol: 'toan', on: 'Đặng Không Tổ', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' });
+    const S = scenario({ thcsStaff, thcsRows: [obs(0, 'Tổ Ngữ văn'), obs(1, 'Tổ Toán'), obs(2, 'Tổ Toán')] });
+    assert.equal(S.scope('L_thcs').doc.staff.find(x => x.name === 'Đặng Không Tổ').group, 'Tổ Toán');
+    assert.deepEqual(S.pScope('gv.khongto').doc.tos, { thcs: ['Tổ Toán'] });
+    assert.deepEqual(S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1)).map(r => r.og), ['Tổ Ngữ văn', 'Tổ Toán', 'Tổ Toán'], 'không có tổ trong DS → giữ tổ ghi trên phiếu');
+  });
+  test('GV không email (độ phủ theo tổ trong DS): tiết được dự cũng tính cho tổ trong DS', () => {
+    const recs = [0, 1].map(i => tihRow(i, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100777, tg: 'Tổ 1', teachCol: 'to1', tn: 'Bùi Không Email' }));
+    const S = scenario({ tihRows: recs });
+    assert.equal(S.scope('L_tih').doc.staff.find(x => x.name === 'Bùi Không Email').group, 'Tổ 2');
+    assert.deepEqual(S.recsOf('L_tih').map(r => r.tg), ['Tổ 2', 'Tổ 2']);
+    assert.deepEqual(S.recsOf('T_tih_to-1'), [], 'tổ trưởng Tổ 1 không thấy tiết của GV Tổ 2');
+  });
+  test('GV đã nghỉ: phiếu cũ tính cho tổ của họ trong DS; dạy ở cấp không có tên trong DS → giữ tổ ghi trên phiếu', () => {
+    const S = scenario({
+      status: { thcs: { 'Lê Phương Địa': 'Đã nghỉ việc' } },
+      thcsRows: [thcsRow(0, { oe: em('gv.su'), om: 101601, og: 'Tổ KHXH', obsCol: 'khxh', on: 'Trần Thị Sử', tm: 101602, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Lê Phương Địa' })],
+      // GV THCS (ghép theo mã + họ tên) có tiết được dự ghi trên biểu mẫu Tiểu học
+      tihRows: [tihRow(0, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100081, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ánh' })],
+    });
+    assert.deepEqual(S.recsOf('L_thcs').map(r => r.tg), ['Tổ KHXH']);
+    assert.deepEqual(S.scope('L_thcs').doc.staffOff, { 'Tổ Toán': 1, 'Tổ KHXH': 1 });
+    const [t] = S.recsOf('L_tih');
+    assert.ok(t.tp, 'đã ghép GV dạy');
+    assert.equal(t.tg, 'Tổ 1');
+  });
+  test('Liên cấp: tổ theo dòng DS của chính cấp phiếu (dòng ở Sheet cấp khác không tính)', () => {
+    // DS THCS ghi Mai Thị Liên (Liên cấp) ở Tổ KHCN, DS Tiểu học ở Tổ Thể thao
+    const thcsStaff = THCS_STAFF_ROWS.map(r => (r[1] === 'Mai Thị Liên' ? [r[0], r[1], r[2], 'Tổ KHCN THCS', r[4], r[5]] : r));
+    const S = scenario({
+      thcsStaff,
+      // phiếu Tiểu học ghi đúng tổ của dòng DS THCS (KHCN) – vẫn tính theo dòng DS Tiểu học
+      tihRows: [tihRow(0, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: null, tg: 'Tổ KHCN', teachCol: 'to1', tn: 'Mai Thị Liên' })],
+      thcsRows: [thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100084, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Mai Thị Liên' })],
+    });
+    assert.deepEqual(S.recsOf('L_tih').map(r => r.tg), ['Tổ Thể thao']);
+    assert.deepEqual(S.recsOf('T_tih_to-khcn'), [], 'tổ trưởng KHCN Tiểu học không thấy tiết này');
+    assert.equal(S.scope('L_tih').doc.staff.find(x => x.name === 'Mai Thị Liên').group, 'Tổ Thể thao');
+    assert.deepEqual(S.recsOf('L_thcs').map(r => r.tg), ['Tổ KHCN']);
+    assert.deepEqual(S.pScope('lien.cap').doc.tos, { tih: ['Tổ Thể thao'], thcs: ['Tổ KHCN'] });
+  });
+  test('một người HAI email (DS Tiểu học: hann@, DS THCS: hanh@): tổ trong phạm vi cá nhân của CẢ HAI tài khoản = tổ trên phiếu', () => {
+    const row = i => tihRow(i, { oe: em('pho.tih'), om: 100191, og: 'Ban Giám hiệu', obsCol: 'bgh', on: 'Trần Thị Phó', tm: 101392, tg: 'Tổ 1', teachCol: 'to1', tn: 'Nguyễn Hai Mail' });
+    const S = scenario({ tihRows: [row(0), row(1)] });
+    assert.deepEqual(S.recsOf('L_tih').map(r => r.tg), ['Tổ Năng khiếu', 'Tổ Năng khiếu']);
+    assert.deepEqual(S.pScope('hann').doc.tos, { tih: ['Tổ Năng khiếu'] });
+    assert.deepEqual(S.pScope('hanh').doc.tos, { tih: ['Tổ Năng khiếu'], thcs: ['Tổ Năng khiếu'] }, 'tài khoản THCS cũng so với TB Tổ Năng khiếu (Tiểu học)');
+    assert.ok(S.pRecs('hanh').every(r => r.tg === 'Tổ Năng khiếu'));
+  });
+  test('GV chuyển lên THPT: tiết cũ ở THCS, số “chuyển cấp” và tổ trong phạm vi cá nhân đều theo tổ ở DS THCS', () => {
+    const anh = i => thcsRow(i, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100081, tg: 'Tổ KHCN', teachCol: 'khcn', tn: 'Đỗ Thị Ánh' });
+    const S = scenario({
+      thpt: true, thptStaff: [[100081, 'Đỗ Thị Ánh', 'THPT', 'Tổ Toán THPT', 'Giáo viên Toán', em('gv.anh')]],
+      status: { thcs: { 'Đỗ Thị Ánh': 'Chuyển lên cấp THPT' } },
+      thcsRows: [anh(0), anh(1)],
+    });
+    assert.deepEqual(S.recsOf('L_thcs').map(r => r.tg), ['Tổ Toán', 'Tổ Toán']);
+    assert.deepEqual(S.scope('L_thcs').doc.staffMoved, { 'Tổ Toán': 1 });
+    assert.deepEqual(S.pScope('gv.anh').doc.tos, { thcs: ['Tổ Toán'], thpt: ['Tổ Toán'] });
+    assert.ok(S.pRecs('gv.anh').every(r => r.tg === 'Tổ Toán'));
+  });
+  test('dòng DS THCS KHÔNG email của người có email ở DS Tiểu học: tiết THCS, độ phủ THCS và tổ cá nhân THCS cùng theo dòng THCS', () => {
+    const thcsStaff = [...THCS_STAFF_ROWS, [100131, 'Phạm Văn Hai', 'THCS', 'Tổ Thể thao', 'Giáo viên Thể dục', '']];
+    const S = scenario({
+      thcsStaff,
+      thcsRows: [thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100131, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Phạm Văn Hai' })],
+    });
+    assert.deepEqual(S.recsOf('L_thcs').map(r => r.tg), ['Tổ Thể thao']);
+    assert.equal(S.scope('L_thcs').doc.staff.find(x => x.name === 'Phạm Văn Hai').group, 'Tổ Thể thao');
+    assert.deepEqual(S.pScope('gv.hai').doc.tos.thcs, ['Tổ Thể thao']);
+  });
+  test('GV đã nghỉ nhưng còn quyền “Giáo viên” (tab Phân quyền): tổ cá nhân = tổ trên phiếu = tổ trong DS', () => {
+    const S = scenario({
+      status: { thcs: { 'Lê Phương Địa': 'Đã nghỉ việc' } },
+      roles: [[em('gv.dia'), 'Giáo viên', 'THCS', '', '']],
+      thcsRows: [thcsRow(0, { oe: em('gv.su'), om: 101601, og: 'Tổ KHXH', obsCol: 'khxh', on: 'Trần Thị Sử', tm: 101602, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Lê Phương Địa' })],
+    });
+    assert.deepEqual(S.recsOf('L_thcs').map(r => r.tg), ['Tổ KHXH']);
+    assert.deepEqual(S.scope('L_thcs').doc.staffOff, { 'Tổ Toán': 1, 'Tổ KHXH': 1 });
+    assert.deepEqual(S.pScope('gv.dia').doc.tos, { thcs: ['Tổ KHXH'] });
+  });
+  test('GV không email có HAI dòng DS (Tổ 2, Tổ 1), phiếu ghi tổ khác: độ phủ và tiết được dự cùng một tổ', () => {
+    const tihStaff = [...TIH_STAFF_ROWS, [100777, 'Bùi Không Email', 'Tiểu học', 'Tổ 1', 'GVCN 2A2', '']];
+    const recs = [0, 1].map(i => tihRow(i, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100777, tg: 'Tổ 3', teachCol: 'to1', tn: 'Bùi Không Email' }));
+    const S = scenario({ tihStaff, tihRows: recs });
+    const tg = S.recsOf('L_tih').map(r => r.tg);
+    assert.deepEqual(tg, ['Tổ 2', 'Tổ 2'], 'nhiều tổ, phiếu không ghi tổ nào trong số đó → tổ đầu tiên');
+    assert.equal(S.scope('L_tih').doc.staff.find(x => x.name === 'Bùi Không Email').group, 'Tổ 2', 'độ phủ cùng tổ với tiết được dự');
+    assert.ok(!S.scope('T_tih_to-1').doc.staff.some(x => x.name === 'Bùi Không Email'));
+  });
+  test('GV không email ĐÃ NGHỈ có HAI dòng DS (Tổ 2, Tổ 1), phiếu cũ ghi tổ khác: số “đã nghỉ” theo tổ cùng tổ với các tiết cũ', () => {
+    const tihStaff = [...TIH_STAFF_ROWS, [100777, 'Bùi Không Email', 'Tiểu học', 'Tổ 1', 'GVCN 2A2', '']];
+    const recs = [0, 1].map(i => tihRow(i, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100777, tg: 'Tổ 3', teachCol: 'to1', tn: 'Bùi Không Email' }));
+    const S = scenario({ tihStaff, tihRows: recs, status: { tih: { 'Bùi Không Email': 'Đã nghỉ việc' } } });
+    assert.deepEqual(S.recsOf('L_tih').map(r => r.tg), ['Tổ 2', 'Tổ 2']);
+    assert.deepEqual(S.scope('L_tih').doc.staffOff, { 'Tổ 2': 1 });
+  });
+  test('DS ghi Tổ/Bộ phận “BGH liên cấp” → thuộc Ban Giám Hiệu (không phải tổ “BGH”): tổ người dự trên phiếu giữ nguyên', () => {
+    const tihStaff = [...TIH_STAFF_ROWS, [101133, 'Chuyên Viên Một', 'Nhân Sự', 'BGH liên cấp', 'CV Nhân sự', em('cv.mot')]];
+    const obs = (i, og) => tihRow(i, { oe: em('cv.mot'), om: 101133, og, obsCol: 'bgh', on: 'Chuyên Viên Một', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' });
+    const S = scenario({ tihStaff, tihRows: [obs(0, 'Tổ 1'), obs(1, ''), obs(2, 'BGH liên cấp')] });
+    assert.equal(S.levels.tih.staffRows.find(r => r.name === 'Chuyên Viên Một').to, TO_BGH);
+    assert.ok(S.scope('L_tih').doc.bgh.some(b => b.name === 'Chuyên Viên Một'));
+    const recs = S.recsOf('L_tih').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => r.og), ['Tổ 1', TO_OTHER, TO_BGH]);
+    assert.deepEqual(recs.map(r => hydrate(r, S.tih.crit).isBGH), [false, false, true]);
+    assert.deepEqual(S.res.stats.match.tih.dsTo, { tg: 0, og: 0 });
+  });
+  test('phiếu GỬI HỘ (email người gửi ≠ người được ghi ở ô người dự): tổ người dự theo người được ghi, không theo người gửi', () => {
+    const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+    const S = scenario({
+      thcsRows: [
+        // 0, 1: trợ lý (DS “Văn phòng”) gửi hộ Nguyễn Thị Toán (mã + họ tên khớp) – tổ ghi đúng / ghi nhầm
+        thcsRow(0, { oe: em('troly'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', ...teach }),
+        thcsRow(1, { oe: em('troly'), om: 101608, og: 'Tổ KHCN', obsCol: 'toan', on: 'Nguyễn Thị Toán', ...teach }),
+        // 2: gửi hộ người chưa ghép được → giữ tổ ghi trên phiếu
+        thcsRow(2, { oe: em('troly'), om: 109998, og: 'Tổ Ngữ văn', obsCol: 'van', on: 'Người Lạ Mặt', ...teach }),
+        // 3: trợ lý tự đi dự, ghi nhầm tổ → tổ của trợ lý trong DS
+        thcsRow(3, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'bgh', on: 'Lê Trợ Lý', ...teach }),
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.deepEqual(recs.map(r => r.og), ['Tổ Toán', 'Tổ Toán', 'Tổ Ngữ văn', 'Văn phòng']);
+    assert.deepEqual(S.res.stats.match.thcs.dsTo, { tg: 0, og: 2 });
+    assert.deepEqual(S.pRecs('totruong.toan').map(r => [r.rel, r.og]), [['o', 'Tổ Toán'], ['o', 'Tổ Toán']], 'người được ghi vẫn thấy phiếu mình đi dự');
+  });
+  test('ghép GV dạy theo họ tên dù MÃ trên phiếu gõ sai (mã lạ / mã GV khác / mã của chính người dự): tổ theo người đã ghép – tiết, độ phủ, phạm vi tổ trưởng và “Của tôi” cùng một tổ', () => {
+    const obs = { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán' };
+    const S = scenario({
+      roles: [[em('gv.su'), 'Tổ trưởng', 'THCS', 'Tổ KHXH']],
+      thcsRows: [
+        thcsRow(0, { ...obs, tm: 109999, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Đỗ Thị Ánh' }),        // mã lạ
+        thcsRow(1, { ...obs, tm: 101608, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Nguyễn Thị Khối' }),   // người dự gõ mã của chính mình
+        thcsRow(2, { ...obs, tm: 100082, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Nguyễn Thị Khối' }),     // mã của GV khác
+        thcsRow(3, { ...obs, tm: null, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Nguyễn Thị Khối' }),     // không ghi mã
+      ],
+    });
+    const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    assert.ok(recs.every(r => r.tp), 'ghép theo họ tên như trước');
+    assert.deepEqual(recs.map(r => r.tg), ['Tổ Toán', 'Tổ KHXH', 'Tổ KHXH', 'Tổ KHXH']);
+    assert.deepEqual(S.res.stats.match.thcs.dsTo, { tg: 4, og: 0 });
+    const ids = id => S.recsOf(id).map(r => r.id).sort();
+    assert.deepEqual(ids('T_thcs_to-toan'), [recs[0].id]);
+    assert.deepEqual(ids('T_thcs_to-khxh'), recs.slice(1).map(r => r.id).sort());
+    assert.deepEqual(ids('T_thcs_to-ngu-van'), []);
+    // “GV được dự” như dashboard: GV trong danh sách độ phủ của tổ có ít nhất một phiếu (tp) trong CÙNG phạm vi
+    const covered = (id, name) => { const st = S.scope(id).doc.staff.find(x => x.name === name); return !!st && S.recsOf(id).some(r => r.tp === st.k); };
+    assert.ok(covered('T_thcs_to-toan', 'Đỗ Thị Ánh') && covered('T_thcs_to-khxh', 'Nguyễn Thị Khối'), 'tổ trưởng thấy GV đã được dự');
+    assert.deepEqual(['Đỗ Thị Ánh', 'Nguyễn Thị Khối'].map(n => S.scope('L_thcs').doc.staff.find(x => x.name === n).group), ['Tổ Toán', 'Tổ KHXH']);
+    assert.deepEqual(S.pScope('khoi').doc.tos, { thcs: ['Tổ KHXH'] });
+    assert.ok(S.pRecs('khoi').every(r => r.tg === 'Tổ KHXH'));
+  });
+  test('dòng DS ghi CẤP KHÁC (vd. “THPT” trong Sheet THCS) không phải tổ THCS của người đó → tiết THCS giữ tổ ghi trên phiếu', () => {
+    const S = scenario({
+      roles: [[em('gv.su'), 'Tổ trưởng', 'THCS', 'Tổ KHXH']],
+      thcsRows: [thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100348, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Trịnh Cấp Ba' })],
+    });
+    const [r] = S.recsOf('L_thcs');
+    assert.ok(r.tp);
+    assert.equal(r.tg, 'Tổ Toán');
+    assert.ok(S.recsOf('T_thcs_to-toan').some(x => x.id === r.id) && !S.recsOf('T_thcs_to-khxh').some(x => x.id === r.id));
+    assert.ok(!S.scope('L_thcs').doc.staff.some(x => x.name === 'Trịnh Cấp Ba'), 'không trong độ phủ THCS (như trước)');
+    assert.deepEqual(S.pScope('capba').doc.tos.thcs, ['Tổ Toán']);
+  });
+  test('người ĐÃ NGHỈ có hai dòng DS (dòng cũ “Tổ Xã hội”, dòng mới ghi nghỉ việc) → đếm một lần, theo tổ của dòng có email', () => {
     // Chỉ dòng mới (có email) ghi “Nghỉ việc…” ở Thâm niên; dòng cũ trống → cũng không còn tính (quyết định theo người).
     const thcsStaff = THCS_STAFF_ROWS.map(r => (r[1] === 'Trần Hai Dòng' && r[5] ? [...r.slice(0, 6), 'Nghỉ việc từ 1/11/2026'] : r));
     const S = scenario({ thcsStaff });
     const L = S.scope('L_thcs').doc;
     assert.ok(!L.staff.some(x => x.name === 'Trần Hai Dòng'), 'không còn trong độ phủ (kể cả dòng cũ)');
-    assert.deepEqual(L.staffOff, { 'Tổ Toán': 1, 'Tổ Ngữ văn': 1 }, 'tổ theo phiếu (Ngữ văn), không theo dòng DS cũ (KHXH)');
+    assert.deepEqual(L.staffOff, { 'Tổ Toán': 1, 'Tổ Ngữ văn': 1 }, 'tổ của dòng có email (Ngữ văn), không theo dòng DS cũ (KHXH)');
     assert.deepEqual(S.scope('T_thcs_to-ngu-van').doc.staffOff, { 'Tổ Ngữ văn': 1 });
     assert.ok(!('staffOff' in (S.scope('T_thcs_to-khxh')?.doc || {})));
     assert.equal(S.acc('haidong'), undefined, 'không còn quyền tự động');
@@ -832,6 +1160,326 @@ describe('Hồi quy – số liệu đối sánh không cho phép suy ra điểm
     const p = pub(base.slice(0, 2), {}, '2026-09-16');
     assert.equal(p.bench.g.suppressed, true);
     assert.equal(BENCH_RULES.minRecords, 5);
+  });
+  describe('tổ theo DS Nhân sự: mỗi phiếu chỉ góp vào số công bố của MỘT tổ trong năm học – không lấy hiệu giữa các tổ', () => {
+    // Tổ 1 (theo phiếu) có A, B, C và H; DS chuyển A, B, C sang tổ khác. Nếu tổ mới công bố lại các phiếu đã công bố ở Tổ 1, lấy
+    // hiệu với số Tổ 1 đã công bố sẽ ra điểm của H → phiếu đã công bố ở lại Tổ 1 đến hết năm học.
+    const T = (to, records) => ({ id: benchGroupId('tih', to), cap: 'tih', to, records, crit });
+    const G = to => benchGroupId('tih', to);
+    const mv = (r, to) => ({ ...r, tg: to, tgf: r.tg }); // như withKeys khi DS đổi tổ
+    const four = [...base.filter(r => r.tn !== 'D' && r.tn !== 'E'), rec(W1, 'C', [4, 4, 4]), rec(W1, 'H', [1, 2, 1]), rec(W1, 'H', [2, 1, 1]), rec(W1, 'B', [4, 4, 5])];
+    const isH = r => r.tn === 'H';
+    const split = (recs, to) => [T('Tổ 1', recs.filter(isH)), T(to, recs.filter(r => !isH(r)).map(r => mv(r, to)))];
+    const fresh = (n, day = '2026-09-22 08:00:00') => ['A', 'B', 'C', 'A', 'B', 'C'].slice(0, n).map(tn => rec(day, tn, [5, 5, 5]));
+    const p1 = () => publishBenchmarks({ groups: [T('Tổ 1', four)], cutoff: cut('2026-09-16') });
+    const noMoved = b => { const { moved, ...x } = b; return x; }; // eslint-disable-line no-unused-vars
+    const ids = recs => recs.map(r => r.id).sort();
+    const rid = s => (s.ids || []).filter(k => k[0] !== '~'); // id phiếu trong khóa đã lưu (bỏ khóa ngày dạy)
+    test('DS chuyển GV sang tổ MỚI (đổi tên / tách tổ): phiếu đã công bố ở lại tổ cũ – tổ cũ GIỮ số cũ, tổ mới chỉ tính phiếu chưa công bố', () => {
+      const a = p1();
+      assert.ok(!a.bench[G('Tổ 1')].suppressed);
+      assert.deepEqual(rid(a.state[G('Tổ 1')]), ids(four), 'lưu id phiếu đã công bố');
+      const b = publishBenchmarks({ groups: split(four, 'Tổ 3'), prev: a.state, cutoff: cut('2026-09-16') });
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'tổ cũ giữ số cũ');
+      assert.deepEqual(rid(b.state[G('Tổ 1')]), ids(four), 'phiếu của A, B, C vẫn tính ở Tổ 1');
+      const w = b.bench[G('Tổ 3')];
+      assert.deepEqual([w.suppressed, w.moved, w.n, w.avg], [true, true, 0, undefined], 'tổ mới: chưa có phiếu nào chưa công bố');
+      // tuần sau: 4 phiếu mới → chưa đủ 5 phiếu; 5 phiếu mới của 3 GV → công bố, CHỈ gồm phiếu mới
+      const c = publishBenchmarks({ groups: split([...four, ...fresh(4)], 'Tổ 3'), prev: b.state, cutoff: cut('2026-09-30') });
+      assert.deepEqual([c.bench[G('Tổ 3')].suppressed, c.bench[G('Tổ 3')].n], [true, 4]);
+      const d = publishBenchmarks({ groups: split([...four, ...fresh(5)], 'Tổ 3'), prev: c.state, cutoff: cut('2026-09-30') });
+      const pub3 = d.bench[G('Tổ 3')];
+      assert.ok(!pub3.suppressed && pub3.moved && pub3.n === 5 && pub3.avg === 5, JSON.stringify(pub3));
+      assert.deepEqual(d.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'Tổ 1 không đổi');
+      assert.ok(!d.state[G('Tổ 3')].ids.some(id => d.state[G('Tổ 1')].ids.includes(id)), 'hai tổ không chung phiếu');
+    });
+    test('bản lưu từ phiên bản cũ (chưa có ids, nhóm theo tổ GHI TRÊN PHIẾU) → suy ra phiếu đã công bố, giữ ở tổ cũ và lưu lại ids', () => {
+      const a = p1();
+      const legacy = Object.fromEntries(Object.entries(a.state).map(([k, v]) => { const { ids: _, ...x } = v; return [k, x]; }));
+      const b = publishBenchmarks({ groups: split(four, 'Tổ 3'), prev: legacy, cutoff: cut('2026-09-16') });
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')]);
+      assert.deepEqual([b.bench[G('Tổ 3')].suppressed, b.bench[G('Tổ 3')].moved], [true, true]);
+      assert.deepEqual(rid(b.state[G('Tổ 1')]), ids(four), 'ids suy ra được lưu cùng trạng thái giữ');
+      // phiếu gửi SAU mốc công bố cũ không bị coi là đã công bố
+      const late = mv(rec('2026-09-14 08:00:00', 'A', [5, 5, 5]), 'Tổ 3');
+      const c = publishBenchmarks({ groups: [T('Tổ 1', four.filter(isH)), T('Tổ 3', [...four.filter(r => !isH(r)).map(r => mv(r, 'Tổ 3')), late])], prev: legacy, cutoff: cut('2026-09-23') });
+      assert.ok(!c.state[G('Tổ 1')].ids.includes(late.id));
+      assert.equal(c.bench[G('Tổ 3')].n, 1);
+    });
+    test('đổi tên tổ rồi đổi lại: tên cũ GIỮ số cũ, tên mới không công bố lại phiếu cũ (phiếu đang “giữ” không lộ)', () => {
+      const a = p1();
+      const held = rec('2026-09-15 08:00:00', 'H', [1, 1, 1]); // chốt ở tuần sau, bị giữ
+      const b = publishBenchmarks({ groups: [T('Tổ 1', [...four, held])], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')]);
+      const c = publishBenchmarks({ groups: [T('Tổ 9', [...four, held].map(r => mv(r, 'Tổ 9')))], prev: b.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual([c.bench[G('Tổ 9')].suppressed, c.bench[G('Tổ 9')].n, c.bench[G('Tổ 9')].moved], [true, 1, true], 'tên mới chỉ có phiếu chưa công bố');
+      assert.deepEqual(c.state[G('Tổ 1')], b.state[G('Tổ 1')], 'tổ không còn trong DS vẫn giữ trạng thái và phiếu đã công bố');
+      const d = publishBenchmarks({ groups: [T('Tổ 1', [...four, held])], prev: c.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual(d.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'đổi lại tên cũ → vẫn giữ');
+      assert.ok(d.state[G('Tổ 9')], 'trạng thái tên mới (không còn phiếu) vẫn giữ đến hết năm học');
+    });
+    test('tổ cũ công bố lại sau khi GV chuyển đi, rồi tổ mới đổi tên: tổ mới vẫn KHÔNG công bố phiếu đã công bố ở tổ cũ', () => {
+      const a = p1();
+      const b = publishBenchmarks({ groups: split(four, 'Tổ 3'), prev: a.state, cutoff: cut('2026-09-16') });
+      // Tổ 1 có thêm GV mới và đủ phiếu mới → công bố lại: VẪN gồm phiếu cũ của A, B, C (đã công bố ở Tổ 1) + phiếu mới
+      const newT1 = ['X', 'Y', 'Z', 'X', 'Y'].map(tn => rec('2026-09-15 09:00:00', tn, [3, 3, 3]));
+      const g2 = [T('Tổ 1', [...four.filter(isH), ...newT1]), T('Tổ 3', four.filter(r => !isH(r)).map(r => mv(r, 'Tổ 3')))];
+      const c = publishBenchmarks({ groups: g2, prev: b.state, cutoff: cut('2026-09-23') });
+      assert.equal(c.bench[G('Tổ 1')].n, four.length + 5, 'chỉ THÊM phiếu mới');
+      assert.deepEqual(rid(c.state[G('Tổ 1')]), ids([...four, ...newT1]));
+      assert.equal(c.bench[G('Tổ 3')].suppressed, true);
+      // DS đổi tên tổ mới (hoặc chuyển tiếp GV sang tổ khác) → vẫn không công bố các phiếu đó
+      const d = publishBenchmarks({ groups: [g2[0], T('Tổ Khối 3', four.filter(r => !isH(r)).map(r => mv(r, 'Tổ Khối 3')))], prev: c.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual([d.bench[G('Tổ Khối 3')].suppressed, d.bench[G('Tổ Khối 3')].n], [true, 0]);
+      assert.deepEqual(d.bench[G('Tổ 1')], c.bench[G('Tổ 1')]);
+    });
+    test('tổ mới mà phiếu CHƯA từng được công bố (tổ mới thành lập / tổ trước đó bị ẩn) → công bố ngay như trước', () => {
+      const a = publishBenchmarks({ groups: [T('Tổ 5', base.slice(0, 3))], cutoff: cut('2026-09-16') });
+      assert.equal(a.bench[G('Tổ 5')].suppressed, true, '< 3 GV → ẩn');
+      assert.ok(!a.state[G('Tổ 5')].ids, 'nhóm ẩn không lưu ids');
+      const b = publishBenchmarks({ groups: [T('Tổ 5', base)], prev: a.state, cutoff: cut('2026-09-16') });
+      assert.ok(!b.bench[G('Tổ 5')].suppressed && !b.bench[G('Tổ 5')].moved);
+      // phiếu chuyển từ một tổ đang ẨN (chưa từng công bố) → không có gì để lấy hiệu → công bố ngay
+      const hidden = publishBenchmarks({ groups: [T('Tổ 6', base.slice(0, 2))], cutoff: cut('2026-09-16') });
+      const c = publishBenchmarks({ groups: [T('Tổ 7', base.map(r => mv(r, 'Tổ 7')))], prev: hidden.state, cutoff: cut('2026-09-16') });
+      assert.ok(!c.bench[G('Tổ 7')].suppressed && c.bench[G('Tổ 7')].n === base.length);
+    });
+    test('năm học mới: trạng thái và phiếu đã công bố của năm học trước không còn tính', () => {
+      const a = p1();
+      const nx = { ...rec('2027-08-20 08:00:00', 'A', [4, 4, 4]), id: four[0].id }; // (giả định) trùng id phiếu năm trước
+      const b = publishBenchmarks({ groups: [T('Tổ 2', [nx])], prev: a.state, cutoff: cut('2027-08-26') });
+      assert.deepEqual(Object.keys(b.state), [G('Tổ 2')]);
+      assert.ok(!b.bench[G('Tổ 2')].moved);
+    });
+    test('đổi tên tổ, tên mới công bố phiếu mới, rồi đổi lại tên cũ: mỗi tên giữ đúng phiếu đã công bố của mình', () => {
+      const ren = recs => [T('Tổ 9', recs.map(r => mv(r, 'Tổ 9')))];
+      const a = p1();
+      const f5 = fresh(5);
+      const c = publishBenchmarks({ groups: ren([...four, ...f5]), prev: a.state, cutoff: cut('2026-09-30') });
+      const p9 = c.bench[G('Tổ 9')];
+      assert.ok(!p9.suppressed && p9.n === 5 && p9.moved, JSON.stringify(p9));
+      // thêm MỘT phiếu rồi đổi lại tên cũ → Tổ 1 giữ số cũ; Tổ 9 (không còn trong DS) giữ số của mình
+      const one = rec('2026-09-29 08:00:00', 'H', [1, 1, 1]);
+      const d = publishBenchmarks({ groups: [T('Tổ 1', [...four, ...f5, one])], prev: c.state, cutoff: cut('2026-10-07') });
+      assert.deepEqual(noMoved(d.bench[G('Tổ 1')]), a.bench[G('Tổ 1')]);
+      assert.deepEqual(d.state[G('Tổ 9')], c.state[G('Tổ 9')]);
+      // đủ phiếu mới thật → Tổ 1 công bố lại: phiếu của Tổ 1 + phiếu mới (không gồm phiếu đã công bố ở Tổ 9)
+      const more = ['A', 'B', 'C', 'A', 'B'].map(tn => rec('2026-10-06 08:00:00', tn, [3, 3, 3]));
+      const e = publishBenchmarks({ groups: [T('Tổ 1', [...four, ...f5, one, ...more])], prev: d.state, cutoff: cut('2026-10-14') });
+      assert.equal(e.bench[G('Tổ 1')].n, four.length + 1 + 5);
+      assert.deepEqual(rid(e.state[G('Tổ 9')]), ids(f5));
+    });
+    test('hoán đổi tên hai tổ trong DS: không tổ nào công bố lại phiếu của tổ kia – kể cả sau khi tổ kia công bố lại', () => {
+      const t2 = ['U', 'V', 'W', 'U', 'V'].map(tn => ({ ...rec(W1, tn, [3, 4, 3]), tg: 'Tổ 2' }));
+      const a = publishBenchmarks({ groups: [T('Tổ 1', four), T('Tổ 2', t2)], cutoff: cut('2026-09-16') });
+      const f5 = fresh(5, '2026-09-15 08:00:00');
+      const b = publishBenchmarks({ groups: [T('Tổ 1', [...four, ...f5]), T('Tổ 2', t2)], prev: a.state, cutoff: cut('2026-09-23') });
+      const s1 = b.bench[G('Tổ 1')], s2 = b.bench[G('Tổ 2')];
+      assert.equal(s1.n, four.length + 5, 'Tổ 1 công bố lại (đủ phiếu mới)');
+      // thêm MỘT phiếu của A, rồi DS hoán đổi tên hai tổ (A, B, C, H → “Tổ 2”; U, V, W → “Tổ 1”)
+      const one = rec('2026-09-22 08:00:00', 'A', [1, 1, 1]);
+      const swap = extra => [T('Tổ 2', [...four, ...f5, one].map(r => mv(r, 'Tổ 2'))), T('Tổ 1', [...t2, ...extra].map(r => mv(r, 'Tổ 1')))];
+      const c = publishBenchmarks({ groups: swap([]), prev: b.state, cutoff: cut('2026-09-30') });
+      assert.deepEqual(noMoved(c.bench[G('Tổ 2')]), s2, 'không công bố thêm phiếu của A – giữ số cũ');
+      assert.deepEqual(noMoved(c.bench[G('Tổ 1')]), s1, 'giữ số cũ');
+      // U, V, W có 5 phiếu mới → “Tổ 1” công bố lại (thêm đúng 5 phiếu đó); “Tổ 2” VẪN giữ số cũ (chỉ có 1 phiếu mới)
+      const uvw = ['U', 'V', 'W', 'U', 'V'].map(tn => ({ ...rec('2026-09-29 08:00:00', tn, [2, 2, 2]), tg: 'Tổ 2' }));
+      const d = publishBenchmarks({ groups: swap(uvw), prev: c.state, cutoff: cut('2026-10-07') });
+      assert.equal(d.bench[G('Tổ 1')].n, s1.n + 5);
+      assert.deepEqual(noMoved(d.bench[G('Tổ 2')]), s2);
+      for (const day of ['2026-10-07', '2026-10-14']) {
+        const e = publishBenchmarks({ groups: swap(uvw), prev: d.state, cutoff: cut(day) });
+        assert.deepEqual(noMoved(e.bench[G('Tổ 2')]), s2, `${day}: Tổ 2 vẫn giữ số cũ`);
+      }
+    });
+    const Lg = records => ({ id: benchGroupId('tih'), cap: 'tih', to: '', records, crit });
+    test('SỬA dòng phiếu đã công bố trên Sheet (id phiếu đổi) hoặc GỬI LẠI phiếu (dấu thời gian mới) sau khi DS chuyển GV: phiếu vẫn ở tổ cũ, tổ mới không công bố lại', () => {
+      const a = p1();
+      const others = four.filter(r => !isH(r));
+      // admin sửa tên bài / môn / điểm: id mới, cùng GV, cùng ngày dạy, cùng dấu thời gian
+      const edited = others.map(r => ({ ...r, id: r.id + 'e', lesson: 'Bài đã sửa', sc: [r.sc[0], r.sc[1], 5] }));
+      const b = publishBenchmarks({ groups: [T('Tổ 1', four.filter(isH)), T('Tổ 9', edited.map(r => mv(r, 'Tổ 9')))], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual([b.bench[G('Tổ 9')].suppressed, b.bench[G('Tổ 9')].n, b.bench[G('Tổ 9')].moved], [true, 0, true], 'tổ mới không có phiếu nào chưa công bố');
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'tổ cũ giữ số cũ');
+      // người dự sửa câu trả lời trên Google Forms (dấu thời gian mới) + 5 phiếu mới của A, B, C ở tổ mới
+      const resent = others.map(r => ({ ...r, id: r.id + 'f', ts: '2026-09-22 09:00:00' }));
+      const c = publishBenchmarks({ groups: [T('Tổ 1', four.filter(isH)), T('Tổ 9', [...resent, ...fresh(5)].map(r => mv(r, 'Tổ 9')))], prev: b.state, cutoff: cut('2026-09-30') });
+      const t9 = c.bench[G('Tổ 9')];
+      assert.ok(!t9.suppressed && t9.n === 5 && t9.avg === 5, `tổ mới chỉ công bố 5 phiếu mới: ${JSON.stringify(t9)}`);
+      assert.deepEqual(c.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'phiếu gửi lại ở lại Tổ 1 và không tính là phiếu mới');
+      assert.ok(!c.state[G('Tổ 9')].ids.some(k => c.state[G('Tổ 1')].ids.includes(k)), 'hai tổ không chung khóa');
+      assert.ok(resent.every(r => c.state[G('Tổ 1')].ids.includes(r.id)), 'id mới của bản gửi lại được ghi ở Tổ 1');
+      // sau đó sửa thêm ngày dạy (id không đổi) → vẫn ở Tổ 1
+      const moved = resent.map(r => ({ ...r, day: '2026-09-06' }));
+      const d = publishBenchmarks({ groups: [T('Tổ 1', four.filter(isH)), T('Tổ 9', [...moved, ...fresh(5)].map(r => mv(r, 'Tổ 9')))], prev: c.state, cutoff: cut('2026-10-07') });
+      assert.deepEqual(d.bench[G('Tổ 9')], t9, 'Tổ 9 giữ số cũ');
+      assert.deepEqual(d.bench[G('Tổ 1')], a.bench[G('Tổ 1')]);
+    });
+    test('GỬI LẠI phiếu đã công bố (dấu thời gian mới) không tính là phiếu mới – cả TB tổ và TB cấp giữ số cũ', () => {
+      const a = publishBenchmarks({ groups: [Lg(four), T('Tổ 1', four)], cutoff: cut('2026-09-16') });
+      // tuần sau: 1 phiếu thật sự mới của H + 4 phiếu cũ (A, B, C, A) được gửi lại → 5 phiếu “mới” của 4 GV theo dấu thời gian
+      const resub = four.slice(0, 4).map(r => ({ ...r, id: r.id + 'r', ts: '2026-09-15 09:00:00' }));
+      const recs = [...four.slice(4), ...resub, rec('2026-09-15 10:00:00', 'H', [1, 1, 1])];
+      const b = publishBenchmarks({ groups: [Lg(recs), T('Tổ 1', recs)], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'TB tổ giữ số cũ');
+      assert.deepEqual(b.bench[benchGroupId('tih')], a.bench[benchGroupId('tih')], 'TB cấp giữ số cũ');
+      // bản lưu cũ của nhóm cấp (chưa có ids): suy ra từ phiếu gửi / dạy trước mốc công bố
+      const legacy = Object.fromEntries(Object.entries(a.state).map(([k, v]) => { const { ids: _, ...x } = v; return [k, x]; }));
+      const c = publishBenchmarks({ groups: [Lg(recs), T('Tổ 1', recs)], prev: legacy, cutoff: cut('2026-09-23') });
+      assert.deepEqual(c.bench[benchGroupId('tih')], a.bench[benchGroupId('tih')], 'TB cấp (bản lưu cũ) giữ số cũ');
+      assert.deepEqual(c.bench[G('Tổ 1')], a.bench[G('Tổ 1')], 'TB tổ (bản lưu cũ) giữ số cũ');
+      // 5 phiếu thật sự mới của 3 GV → công bố lại, gồm cả phiếu gửi lại (thay bản cũ)
+      const d = publishBenchmarks({ groups: [Lg([...recs, ...fresh(5)]), T('Tổ 1', [...recs, ...fresh(5)])], prev: b.state, cutoff: cut('2026-09-30') });
+      assert.equal(d.bench[G('Tổ 1')].n, recs.length + 5);
+      assert.equal(d.bench[benchGroupId('tih')].n, recs.length + 5);
+    });
+    test('bản lưu cũ ghi “BGH THCS” / “BGH liên cấp” thành tổ “BGH”: phiếu đã công bố ở đó (nay là Ban Giám Hiệu, DS chuyển sang tổ chuyên môn) không bị tính lại', () => {
+      const bgh = ['P', 'Q', 'R', 'P', 'Q', 'R'].map((tn, i) => ({ ...rec(W1, tn, [3, 4, i % 2 ? 4 : 5]), tg: TO_BGH }));
+      const old = publishBenchmarks({ groups: [T('BGH', bgh.map(r => ({ ...r, tg: 'BGH' })))], cutoff: cut('2026-09-16') });
+      assert.ok(!old.bench['T|tih|BGH'].suppressed);
+      const legacy = { 'T|tih|BGH': (({ ids: _, ...x }) => x)(old.state['T|tih|BGH']) };
+      const toan = [...bgh.map(r => ({ ...r, tg: 'Tổ 1', tgf: TO_BGH })), rec(W1, 'H', [1, 2, 1]), rec(W1, 'H', [2, 1, 1])];
+      const b = publishBenchmarks({ groups: [T('Tổ 1', toan)], prev: legacy, cutoff: cut('2026-09-16') });
+      assert.deepEqual([b.bench[G('Tổ 1')].suppressed, b.bench[G('Tổ 1')].n], [true, 2], 'Tổ 1 chỉ có phiếu chưa công bố');
+      assert.deepEqual(rid(b.state['T|tih|BGH']), ids(bgh));
+    });
+    test('phiếu đã công bố mà nay không thuộc tổ nào (DS bỏ GV, phiếu ghi tổ trống / “Khác”) vẫn tính ở tổ đã công bố: lần sau chỉ THÊM phiếu', () => {
+      const a = publishBenchmarks({ groups: [Lg(four), T('Tổ 1', four)], cutoff: cut('2026-09-16') });
+      const khac = four.map(r => (isH(r) ? { ...r, tg: TO_OTHER } : r));
+      const recs = [...khac, ...fresh(5)];
+      const b = publishBenchmarks({ groups: [Lg(recs), T('Tổ 1', recs.filter(r => r.tg !== TO_OTHER))], prev: a.state, cutoff: cut('2026-09-30') });
+      assert.equal(b.bench[G('Tổ 1')].n, four.length + 5, 'gồm cả phiếu của H');
+      assert.deepEqual(rid(b.state[G('Tổ 1')]), ids(recs));
+      assert.ok(!b.bench[G('Tổ 1')].moved);
+    });
+    test('sửa HỌ TÊN GV trên phiếu đã công bố (gõ sai) nhưng giữ mã GV: vẫn nhận ra phiếu – ở lại tổ cũ', () => {
+      const withTm = four.map(r => ({ ...r, tm: 'M' + r.tn }));
+      const a = publishBenchmarks({ groups: [T('Tổ 1', withTm)], cutoff: cut('2026-09-16') });
+      const renamed = withTm.filter(r => !isH(r)).map(r => ({ ...r, id: r.id + 'n', tn: r.tn + ' Sửa' }));
+      const b = publishBenchmarks({ groups: [T('Tổ 1', withTm.filter(isH)), T('Tổ 9', renamed.map(r => mv(r, 'Tổ 9')))], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual([b.bench[G('Tổ 9')].suppressed, b.bench[G('Tổ 9')].n], [true, 0], 'tổ mới không có phiếu nào chưa công bố');
+      assert.deepEqual(b.bench[G('Tổ 1')], a.bench[G('Tổ 1')]);
+    });
+    test('nhóm cấp: phiếu đã công bố được sửa ngày dạy (id không đổi) rồi GỬI LẠI – vẫn không tính là phiếu mới', () => {
+      const L = benchGroupId('tih');
+      const a = publishBenchmarks({ groups: [Lg(four)], cutoff: cut('2026-09-16') });
+      const redated = four.map((r, i) => (i < 4 ? { ...r, day: '2026-09-08' } : r));
+      const b = publishBenchmarks({ groups: [Lg(redated)], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual(b.bench[L], a.bench[L]);
+      // 4 phiếu đó gửi lại (id mới, dấu thời gian mới) + 1 phiếu thật sự mới → chỉ 1 phiếu mới → giữ số cũ
+      const resent = redated.map((r, i) => (i < 4 ? { ...r, id: r.id + 'r', ts: '2026-09-24 09:00:00' } : r));
+      const c = publishBenchmarks({ groups: [Lg([...resent, rec('2026-09-24 10:00:00', 'H', [1, 1, 1])])], prev: b.state, cutoff: cut('2026-09-30') });
+      assert.deepEqual(c.bench[L], a.bench[L], 'không công bố lại');
+    });
+    test('hai tiết cùng GV cùng ngày đã công bố ở HAI tổ, một phiếu bị sửa (id mới): không chắc thuộc tổ nào → không tính vào tổ nào', () => {
+      const X = rec(W1, 'H', [1, 2, 1]), Y = { ...rec(W1, 'H', [2, 1, 1]), tg: 'Tổ 2' };
+      const t1 = [...base.filter(r => r.tn !== 'D' && r.tn !== 'E'), X];
+      const t2 = ['P', 'Q', 'R', 'P'].map(tn => ({ ...rec(W1, tn, [3, 3, 4]), tg: 'Tổ 2' }));
+      const a = publishBenchmarks({ groups: [T('Tổ 1', t1), T('Tổ 2', [...t2, Y])], cutoff: cut('2026-09-16') });
+      assert.ok(!a.bench[G('Tổ 1')].suppressed && !a.bench[G('Tổ 2')].suppressed);
+      // DS xếp H vào Tổ 1; phiếu Y được sửa (id mới) – cùng GV, cùng ngày dạy với X (Tổ 1) và với chính Y cũ (Tổ 2)
+      const Y2 = { ...mv(Y, 'Tổ 1'), id: Y.id + 'e', lesson: 'sửa' };
+      const b = publishBenchmarks({ groups: [T('Tổ 1', [...t1, Y2]), T('Tổ 2', t2)], prev: a.state, cutoff: cut('2026-09-23') });
+      assert.deepEqual(noMoved(b.bench[G('Tổ 1')]), noMoved(a.bench[G('Tổ 1')]));
+      assert.equal(b.bench[G('Tổ 1')].moved, true, 'Tổ 1 (theo DS) có phiếu không tính ở tổ mình');
+      assert.deepEqual(b.bench[G('Tổ 2')], a.bench[G('Tổ 2')]);
+      assert.ok(!b.state[G('Tổ 1')].ids.includes(Y2.id) && !b.state[G('Tổ 2')].ids.includes(Y2.id), 'không ghi vào tổ nào');
+      // 5 phiếu mới của Tổ 1 → công bố lại KHÔNG gồm Y2
+      const c = publishBenchmarks({ groups: [T('Tổ 1', [...t1, Y2, ...fresh(5)]), T('Tổ 2', t2)], prev: b.state, cutoff: cut('2026-09-30') });
+      assert.equal(c.bench[G('Tổ 1')].n, t1.length + 5);
+    });
+    test('mô phỏng ngẫu nhiên (chuyển GV, đổi tên, tách, gộp, hoán đổi tổ, bỏ GV khỏi DS; sửa / gửi lại phiếu, đổi ngày dạy; bản lưu cũ): hai tổ không bao giờ công bố chung tiết dạy; mỗi lần công bố lại của một tổ / cấp chỉ thêm ≥ 5 tiết mới của ≥ 3 GV', () => {
+      const rnd = seed => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const fmt = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+      const strip = b => { const { asOf, sy, moved, ...x } = b; return x; }; // eslint-disable-line no-unused-vars
+      const LID = benchGroupId('tih'), TOS = ['Tổ 1', 'Tổ 2', 'Tổ 3', 'Tổ 4', 'Tổ 5', 'Tổ 6', 'Tổ 7'];
+      const valid = t => !!t && t !== TO_OTHER;
+      let pubs = 0, changes = 0, drops = 0;
+      for (let seed = 1; seed <= 150; seed++) {
+        const R = rnd(seed), pick = a => a[Math.floor(R() * a.length)];
+        const teachers = Array.from({ length: 12 }, (_, i) => `GV${i}`);
+        const ds = Object.fromEntries(teachers.map((t, i) => [t, TOS[i % 4]]));
+        let recs = []; // bản hiện tại của mỗi tiết dạy (lid: tiết dạy – không đổi khi sửa / gửi lại phiếu)
+        let now = Date.parse('2026-09-08T03:00:00Z'), n = 0, v = 0, state = {};
+        const wall = () => fmt(now + 7 * 3600e3 - Math.floor(R() * 3 * 864e5));
+        const score = () => [1 + Math.floor(R() * 4), 1 + Math.floor(R() * 4), 1 + Math.floor(R() * 4)];
+        const add = k => { for (let i = 0; i < k; i++) { const tn = pick(teachers), ts = wall(); recs.push({ lid: `L${n}`, id: `s${seed}r${n++}`, ts, day: ts.slice(0, 10), tn, ...(R() < 0.5 ? { tm: 'M' + tn } : {}), form: R() < 0.1 ? TO_OTHER : R() < 0.15 ? pick(TOS.slice(0, 3)) : ds[tn], sc: score() }); } };
+        const edit = (r, ch) => { recs = recs.map(x => (x === r ? { ...r, ...ch } : x)); changes++; };
+        const groupsNow = toOf => {
+          const rs = recs.map(r => { const to = toOf(r); return to === r.form ? { ...r, tg: to } : { ...r, tg: to, tgf: r.form }; });
+          const m = new Map();
+          for (const r of rs) if (valid(r.tg)) { if (!m.has(r.tg)) m.set(r.tg, []); m.get(r.tg).push(r); }
+          return [Lg(rs), ...[...m].sort().map(([to, x]) => T(to, x))];
+        };
+        const everTD = new Map(); // GV|ngày dạy → các tiết từng có GV + ngày dạy đó
+        const noteTD = () => { for (const r of recs) { const k = `${r.tn}|${r.day}`; if (!everTD.has(k)) everTD.set(k, new Set()); everTD.get(k).add(r.lid); } };
+        const hist = new Map(); // nhóm → các tập tiết đã công bố (theo thời gian)
+        const seen = new Map(); // nhóm → asOf đã ghi nhận
+        const record = (out, cutoff, setOf) => {
+          for (const [gid, b] of Object.entries(out.bench)) {
+            if (b.suppressed || seen.get(gid) === b.asOf) continue;
+            seen.set(gid, b.asOf);
+            const set = setOf(gid);
+            assert.deepEqual(strip(b), coarseBench(benchmark(set, crit, BENCH_RULES.minTeachers), BENCH_RULES), `seed ${seed}: số công bố ${gid} khớp đúng tập phiếu`);
+            const lids = new Map(set.map(r => [r.lid, r]));
+            const chain = hist.get(gid) || [];
+            const last = chain[chain.length - 1];
+            if (last) {
+              const added = [...lids.values()].filter(r => !last.has(r.lid));
+              assert.ok(added.length >= 5 && new Set(added.map(r => r.tn)).size >= 3, `seed ${seed}: ${gid} công bố lại chỉ thêm ${added.length} tiết`);
+              // tiết đã công bố chỉ vắng mặt khi phiếu vừa được gửi lại (dấu thời gian mới, chưa chốt), hoặc phiếu đã sửa (id mới) mà
+              // GV đó có tiết khác cùng ngày dạy (không còn chắc phiếu thuộc tổ nào → không tính vào tổ nào)
+              for (const [l, was] of last) {
+                if (lids.has(l)) continue;
+                const cur = recs.find(r => r.lid === l);
+                const resent = cur.ts >= cutoff.at;
+                assert.ok(resent || (cur.id !== was.id && [...everTD.get(`${cur.tn}|${cur.day}`)].some(x => x !== l)), `seed ${seed}: ${gid} bỏ tiết ${l}`);
+                if (!resent) drops++;
+              }
+            }
+            chain.push(lids); hist.set(gid, chain); pubs++;
+          }
+        };
+        // bản cũ (HEAD): nhóm tổ theo tổ ghi trên phiếu, không có ids
+        add(10 + Math.floor(R() * 10));
+        now += 7 * 864e5;
+        noteTD();
+        {
+          const cutoff = benchCutoff(now);
+          const out = publishBenchmarks({ groups: groupsNow(r => r.form), cutoff });
+          record(out, cutoff, gid => recs.filter(r => r.ts < cutoff.at && (gid === LID || benchGroupId('tih', r.form) === gid)));
+          state = Object.fromEntries(Object.entries(out.state).map(([k, x]) => { const { ids: _, ...y } = x; return [k, y]; }));
+        }
+        for (let step = 0; step < 30; step++) {
+          const act = R();
+          if (act < 0.2) ds[pick(teachers)] = pick(TOS);
+          else if (act < 0.28) { const from = pick(Object.values(ds)), to = pick(TOS); for (const t of teachers) if (ds[t] === from) ds[t] = to; }
+          else if (act < 0.35) { const x = pick(Object.values(ds)), y = pick(Object.values(ds)); for (const t of teachers) ds[t] = ds[t] === x ? y : ds[t] === y ? x : ds[t]; }
+          else if (act < 0.4) ds[pick(teachers)] = TO_OTHER; // bỏ khỏi DS / không có tổ hợp lệ → theo tổ ghi trên phiếu
+          add(Math.floor(R() * 5));
+          const e = R();
+          if (recs.length && e < 0.2) for (let i = 0; i < 1 + Math.floor(R() * 4); i++) { const r = pick(recs); edit(r, { id: `s${seed}e${v++}`, lesson: 'sửa', ...(R() < 0.5 ? { sc: score() } : {}) }); } // admin sửa dòng
+          else if (recs.length && e < 0.35) for (let i = 0; i < 1 + Math.floor(R() * 3); i++) { const r = pick(recs); edit(r, { id: `s${seed}e${v++}`, ts: fmt(now + 7 * 3600e3 - Math.floor(R() * 864e5)), ...(R() < 0.5 ? { sc: score() } : {}) }); } // gửi lại trên Google Forms
+          else if (recs.length && e < 0.42) { const r = pick(recs); const d = new Date(Date.parse(r.day + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10); edit(r, { day: d }); } // sửa ngày dạy (id không đổi)
+          else if (recs.length && e < 0.47) { const x = pick(TOS); for (const r of recs.filter(r => ds[r.tn] === x)) edit(r, { id: `s${seed}e${v++}`, subject: 'chuẩn hóa' }); } // sửa hàng loạt
+          if (R() < 0.6) now += 7 * 864e5; else now += 3600e3;
+          noteTD();
+          const cutoff = benchCutoff(now);
+          const out = publishBenchmarks({ groups: groupsNow(r => (valid(ds[r.tn]) ? ds[r.tn] : r.form)), prev: state, cutoff });
+          record(out, cutoff, gid => {
+            if (gid === LID) return recs.filter(r => r.ts < cutoff.at);
+            const ids = new Set(out.state[gid].ids);
+            return recs.filter(r => ids.has(r.id) && r.ts < cutoff.at);
+          });
+          state = out.state;
+        }
+        // Bất biến: hai tổ khác nhau không bao giờ công bố chung tiết dạy
+        const tos = [...hist].filter(([gid]) => gid !== LID).map(([gid, chain]) => [gid, new Set(chain.flatMap(m => [...m.keys()]))]);
+        for (let i = 0; i < tos.length; i++) for (let j = i + 1; j < tos.length; j++) for (const l of tos[i][1]) assert.ok(!tos[j][1].has(l), `seed ${seed}: ${tos[i][0]} và ${tos[j][0]} chung tiết ${l}`);
+      }
+      assert.ok(pubs > 300 && changes > 500, `đủ số lần công bố / sửa phiếu để kiểm tra (${pubs} / ${changes})`);
+      assert.ok(drops <= pubs / 20, `ít khi phải bỏ phiếu không chắc thuộc tổ nào (${drops} / ${pubs})`);
+    });
   });
   test('phạm vi cá nhân / tổ chỉ chứa số đã công bố (không có dist)', () => {
     const S = scenario();

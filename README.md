@@ -97,7 +97,7 @@ THCS & THPT Ngôi Sao Hoàng Mai.
     tỷ lệ giờ dạy Tốt** tính trên các phiếu vì mỗi người dự chấm riêng; “Lượt BGH dự giờ”, “Lượt đi dự” cũng là số phiếu.
   - Bảng theo tổ (Tổng quan của cấp và “Tổ chuyên môn của các cấp” ở Toàn trường) có các cột **Tiết được dự · Phiếu ·
     Lượt đi dự · GV được dự**. **Lượt đi dự** của một tổ = số phiếu giáo viên trong tổ đã nộp khi đi dự giờ, theo tổ
-    người dự ghi trên phiếu, cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
+    của người dự (theo DS Nhân sự – xem dưới), cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
     (chưa có tiết được dự trong kỳ) vẫn có một dòng – bấm vào sẽ mở thẻ “Giáo viên đi dự giờ” của tổ. Phiếu do BGH dự
     không thuộc tổ nào (tính riêng ở “Lượt BGH dự giờ”).
 - **Đọc Sheet theo tên trang (tab)** thay cho `gid`, và **nhận diện cột theo tiêu đề** (Sheet THCS có các cột
@@ -268,8 +268,47 @@ Trong dữ liệu cấp/tổ, mỗi phiếu mang **khóa người đã ghép** (
 tên** (vd. hai giáo viên trùng họ tên trong cùng một tổ) hiển thị thành hai dòng riêng (kèm mã nhân sự) trên thẻ Giáo viên,
 độ phủ tính riêng từng người, và giáo viên có tên trong DS của nhiều cấp chỉ được tính **một lần** ở độ phủ toàn trường.
 
-Tổ của một giáo viên (dùng cho trung bình tổ và danh sách độ phủ) lấy theo **phiếu**: tổ ghi nhiều nhất ở các tiết
-người đó dạy; chưa được dự thì theo các phiếu người đó đi dự; chưa có phiếu nào thì theo “DS Nhân sự”.
+**Tổ lấy theo “DS Nhân sự” (DS là chuẩn)**, kể cả khi người dự chọn tổ khác trên biểu mẫu – vd. chuyển giáo viên sang
+“Tổ Ngữ văn THCS” trong DS thì lượt đồng bộ kế tiếp tính giáo viên đó (độ phủ) **và các tiết đã được dự của họ** (kể cả
+phiếu cũ ghi tổ khác) cho Tổ Ngữ văn; tổ trưởng Ngữ văn thấy các tiết đó trong phạm vi tổ, và thẻ “Của tôi” của giáo viên
+so với trung bình Tổ Ngữ văn:
+
+- tổ GV dạy / tổ người dự trên phiếu theo DS khi phiếu **đã ghép được người** ở ô đó (theo các quy tắc ghép ở trên – kể cả
+  ghép theo họ tên khi mã gõ sai, vì phiếu đó đã thuộc về người này ở “Của tôi” và ở độ phủ) và người đó có tổ/bộ phận
+  trong DS của cấp phiếu (không tính Ban Giám Hiệu, “Khác”): phiếu ghi một trong các tổ của người đó trong DS → giữ; tổ
+  khác → tổ trong DS (người có **nhiều tổ** trong DS: tổ được ghi nhiều nhất khi dạy, rồi khi đi dự). Cùng một tổ đó dùng
+  cho danh sách độ phủ, số người “đã nghỉ / chuyển cấp” theo tổ và thẻ “Của tôi” (kể cả người có hai email, dòng DS không
+  email, người đã nghỉ còn quyền);
+- người dự: người được ghi ở ô người dự nếu ghép được theo **mã + họ tên** mà không phải người gửi phiếu – phiếu **gửi hộ**
+  (kể cả giữa hai người trùng họ tên): tổ người dự theo người được ghi, không theo người gửi; không thì **người gửi phiếu**
+  (email) khi ô người dự ghi chính họ: họ tên của họ (so khớp giữ dấu thanh như khi ghép: “Thúy” ≠ “Thủy”; gõ không dấu mà
+  trùng nhiều người – trong đó có người gửi – thì theo người gửi, trừ khi ô mã ghi mã của một người khác trong số đó), họ tên
+  **gõ sai của chính họ** (cùng tên gọi, hoặc sai không quá 2 ký tự) kèm mã của họ, hoặc ô họ tên để trống / “không rõ”
+  (ô mã trống hoặc mã của họ); ô họ tên ghi **người khác** mà không ghép được – kể cả họ tên không có trong DS (khách mời,
+  gõ sai họ tên người khác), kể cả khi ô mã ghi mã của người gửi (quen tay khi gửi hộ) → giữ tổ ghi trên phiếu;
+- người đã nghỉ việc / chuyển cấp: phiếu cũ tính cho tổ của họ trong DS (dòng đã nghỉ / dòng ở cấp cũ);
+- giữ **tổ ghi trên phiếu** khi:
+  - phiếu chưa ghép được người (giáo viên chưa có trong DS, trùng họ tên mà không có mã…), hoặc gửi hộ cho người chưa ghép
+    được;
+  - người đó không có tổ/bộ phận trong DS của cấp đó: thành viên BGH (Tổ/Bộ phận “Ban giám hiệu…”, “BGH…”, “Ban lãnh
+    đạo”), tổ trống / “Khác”, chỉ có dòng ghi cấp khác hoặc không có tên trong DS cấp đó – tổ của người đó (độ phủ, “Của
+    tôi”) là tổ ghi nhiều nhất ở các tiết họ dạy (chưa được dự thì theo phiếu đi dự);
+  - người được danh sách độ phủ **chỉ** xếp vào **Ban Giám Hiệu** dù Tổ/Bộ phận là một tổ chuyên môn (chức danh BGH liên
+    cấp như “Phó Tổng hiệu trưởng”, hoặc dòng đại diện – dòng có email, dòng sau – là dòng BGH): phiếu của họ giữ tổ ghi trên
+    phiếu, như thành viên BGH. Người có tên ở **cả** danh sách BGH và danh sách độ phủ của một tổ (hai dòng DS khác mã / họ
+    tên) → phiếu theo tổ của dòng độ phủ, như mọi giáo viên;
+  - người dự ghi “Ban Giám Hiệu” (lượt BGH tính riêng).
+
+  Vì vậy một tiết vẫn có thể nằm ở tổ khác với dòng độ phủ của giáo viên khi: phiếu chưa ghép được người, giáo viên có
+  nhiều tổ trong DS (phiếu ghi một trong các tổ đó), hoặc giáo viên không có tổ/bộ phận trong DS.
+- **trung bình tổ đã công bố** (số liệu đối sánh ở góc nhìn tổ và thẻ “Của tôi”) là ngoại lệ, theo quy tắc riêng tư bên
+  dưới: phiếu **đã được tính vào TB của một tổ** thì ở lại TB tổ đó **đến hết năm học**, kể cả khi DS chuyển giáo viên sang
+  tổ khác / đổi tên tổ, và cả phiếu ghi tổ khác DS đã được tính theo tổ ghi trên phiếu (phiên bản trước); TB tổ theo DS chỉ
+  tính các phiếu chưa công bố (phiếu mới, phiếu chưa từng được tính) – thẻ “Của tôi” ghi rõ khi TB tổ không gồm phiếu đã
+  tính ở tổ khác. Từ năm học sau, TB tổ tính hoàn toàn theo DS.
+
+Chỉ đổi DS Nhân sự (không sửa phiếu) không tính là “phiếu được cập nhật” khi bấm Đồng bộ. `npm run dry-run` in số phiếu
+ghi tổ khác DS Nhân sự (đã tính theo DS) của từng cấp.
 
 Để ghép đúng: điền đủ **Mã nhân sự** và **Email** trong “DS Nhân sự”, và bật **“Thu thập địa chỉ email”** trong cài
 đặt Google Form.
@@ -279,14 +318,28 @@ và nhận xét của giáo viên được dự (do chính mình viết), nhưng
 bỏ**.
 
 **Số liệu đối sánh** (TB tổ / TB cấp trong “Của tôi” và trong góc nhìn tổ) là số tổng hợp ẩn danh, được công bố sao cho
-**không ai lấy hiệu hai lần công bố liên tiếp mà suy ra được điểm của một tiết dạy**:
+**không ai lấy hiệu hai lần công bố mà suy ra được điểm của một tiết dạy / một giáo viên**:
 
 - chỉ tính phiếu của **năm học hiện tại** (từ 01/08) và **gửi trước 00:00 thứ Hai tuần này** (giờ Việt Nam) – phiếu
   của tuần đang diễn ra chưa được tính;
 - nhóm đã có số liệu → **giữ nguyên** cho tới khi có thêm **≥ 5 phiếu mới (đã chốt) của ≥ 3 giáo viên khác nhau**; sửa
-  hoặc xóa phiếu cũ chỉ thể hiện ở lần công bố sau. Vì vậy số liệu đối sánh đổi **tối đa một lần mỗi tuần**;
+  hoặc xóa phiếu cũ chỉ thể hiện ở lần công bố sau. Vì vậy số liệu đối sánh đổi **tối đa một lần mỗi tuần**. **Phiếu mới**
+  không gồm bản sửa / gửi lại của phiếu đã công bố – sửa dòng trên Sheet, hay người dự “chỉnh sửa câu trả lời” trên Google
+  Forms (dấu thời gian mới): máy chủ nhận ra phiếu theo id phiếu, hoặc theo **giáo viên (họ tên / mã) + ngày dạy**; vì vậy
+  phiếu khác của cùng giáo viên cùng ngày dạy (vd. người dự thứ hai của cùng tiết, gửi sau) cũng không tính là mới;
 - điểm làm tròn **0,1**, tỷ lệ xếp loại làm tròn **5 %**, không công bố số đếm từng loại;
 - tổ/cấp có **dưới 3 giáo viên** hoặc **dưới 5 tiết** được dự → không công bố điểm;
+- **mỗi phiếu chỉ góp vào TB của MỘT tổ trong năm học**: phiếu đã nằm trong số công bố của một tổ – nhận ra như trên, kể cả
+  bản sửa / gửi lại – ở lại tổ đó đến hết năm học, kể cả khi DS Nhân sự chuyển giáo viên sang tổ khác, đổi tên / tách / gộp /
+  hoán đổi tên tổ (kể cả tổ không còn trong DS), kể cả khi phiếu nay không thuộc tổ nào (tổ trống / “Khác”); phiếu chưa công
+  bố tính theo tổ hiện tại (theo DS). Nhờ vậy TB của hai tổ không bao giờ chung phiếu, và các lần công bố của cùng một tổ chỉ
+  **thêm** phiếu (mỗi lần ≥ 5 phiếu mới của ≥ 3 giáo viên) – lấy hiệu hai lần công bố bất kỳ (của một hay hai tổ, kể cả số
+  đã thấy từ trước khi chuyển tổ) không ra được điểm của một giáo viên. Nếu cho phiếu “đi theo” giáo viên sang tổ mới, lấy
+  hiệu TB tổ cũ trước và sau khi chuyển sẽ ra điểm của người ở lại. Hai tiết của cùng giáo viên cùng ngày dạy đã nằm ở **hai**
+  tổ (vd. hai người dự ghi hai tổ khác nhau, phiên bản trước) mà một phiếu bị sửa → không chắc phiếu đó thuộc tổ nào → không
+  tính vào TB tổ nào (vẫn tính TB cấp). Máy chủ lưu khóa các phiếu mỗi tổ / cấp đã công bố trong năm học (id phiếu + giáo
+  viên – ngày dạy, `v2_config/state.bench`); bản lưu từ phiên bản trước (chưa có khóa; TB tổ theo tổ ghi trên phiếu, “BGH
+  THCS” / “BGH liên cấp”… là tổ “BGH”) → suy ra từ tổ ghi trên phiếu và mốc công bố (phiếu gửi **hoặc dạy** trước mốc);
 - trạng thái công bố lưu ở `v2_config/state.bench` (chỉ máy chủ); `?force=1` **không** bỏ qua quy tắc này.
 
 Dashboard ghi rõ “năm học …, đến hết dd/mm” bên dưới số liệu đối sánh. Giáo viên dạy ở hai cấp có nút chọn cấp để
@@ -299,8 +352,8 @@ so sánh: tiết ở cấp nào so với số liệu của cấp đó.
 | `v2_meta/global` | `version: 2`, `syncedAtMs`, `levels: [{cap, label, color, enabled, count, syncedAtMs, stale}]` (`stale` = lượt này không đọc được Sheet của cấp đó, đang giữ dữ liệu lần trước), `trigger` (`cron`, `webhook`, `user` – **không** ghi email người bấm đồng bộ), `durationMs` | người có tài liệu `v2_access` |
 | `v2_access/{email viết thường}` | `email`, `name`, `roles: { bghAll, bghCaps: [cap], toTruong: [{cap, to, label}], person: {key, caps} \| null }`, `scopes: [scopeId]`, `updatedAtMs` | **chỉ chính chủ** |
 | `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
-| `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp`/`op` = khóa người dạy/người dự đã ghép; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình dự, `to` cả hai) | như trên |
-| `v2_config/state`, `v2_config/lock` | mã băm lần đồng bộ trước, số liệu đối sánh đã công bố (`bench`), người kích hoạt lượt gần nhất (`lastTrigger`), giới hạn tần suất, khóa chống chạy trùng | **chỉ máy chủ** |
+| `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp`/`op` = khóa người dạy/người dự đã ghép, và `tgf`/`ogf` = tổ ghi trên phiếu khi `tg`/`og` đã đổi theo DS Nhân sự; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình dự, `to` cả hai – không có `tp`/`op`/`tgf`/`ogf`) | như trên |
+| `v2_config/state`, `v2_config/lock` | mã băm lần đồng bộ trước, số liệu đối sánh đã công bố (`bench`, kèm `ids` – khóa (id phiếu, giáo viên – ngày dạy) các phiếu mỗi tổ / cấp đã công bố trong năm học), người kích hoạt lượt gần nhất (`lastTrigger`), giới hạn tần suất, khóa chống chạy trùng | **chỉ máy chủ** |
 | `v2_config/staff_<cấp>`, `v2_config/roles` | bản lưu gần nhất của “DS Nhân sự” từng cấp và của trang “Phân quyền” – dùng khi lượt sau không đọc được Sheet | **chỉ máy chủ** |
 
 Mã phạm vi (`scopeId`): `L_tih`, `L_thcs`, `L_thpt` (cả cấp) · `T_<cấp>_<tổ>` (một tổ) · `P_<mã>` (một người; mã là
@@ -614,6 +667,7 @@ Khi BGH đã duyệt bản Preview:
 | Cảnh báo “Email … được ghi cho 2 người khác nhau” | Cột Email của “DS Nhân sự” chép nhầm email của người khác | Sửa email của dòng sai; người đó có quyền ở lượt đồng bộ kế tiếp |
 | Cảnh báo “… ghi Cấp “THPT” – không tự cấp vai trò lãnh đạo” | Dòng BGH/tổ trưởng trong DS Nhân sự của cấp này ghi cấp khác | Sửa cột Cấp, hoặc thêm dòng vai trò trong trang “Phân quyền” |
 | Số liệu đối sánh (TB tổ/cấp) trong “Của tôi” chưa đổi dù có phiếu mới | Đúng thiết kế: chỉ tính các tuần đã kết thúc và chỉ công bố lại khi có ≥ 5 phiếu mới của ≥ 3 GV | Chờ sang tuần sau |
+| “Của tôi” ghi tổ “có phiếu đã được tính vào điểm TB của tổ khác…” / TB tổ “không gồm các phiếu đã được tính ở tổ khác” | Giáo viên chuyển tổ (hoặc tổ đổi tên) trong DS Nhân sự, hoặc phiếu ghi tổ khác DS đã được tính theo tổ ghi trên phiếu (phiên bản trước): phiếu đã công bố ở lại TB tổ cũ đến hết năm học, để không ai lấy hiệu hai lần công bố suy ra điểm của một giáo viên | Bình thường. TB tổ mới công bố khi các phiếu chưa tính có ≥ 3 GV và ≥ 5 phiếu; năm học sau tính hoàn toàn theo DS |
 | Số phiếu ít hơn trên Sheet; bỏ bộ lọc trên Sheet thì số phiếu tăng | Google Sheets API chưa bật → máy chủ đọc qua gviz, chỉ thấy các dòng đang hiển thị | Bật Google Sheets API cho project `dugiotih` ([mục Chia sẻ Google Sheet](#chia-sẻ-google-sheet-cho-máy-chủ)), rồi đồng bộ lại |
 | Cảnh báo “số phiếu giảm bất thường từ … xuống …” | Sheet đang bật bộ lọc (khi API chưa bật) hoặc nhiều dòng bị xóa | Bật Google Sheets API / bỏ lọc rồi đồng bộ lại; nếu thật sự đã xóa, đồng bộ bằng `CRON_SECRET` kèm `?force=1` |
 | Một cấp ghi “giữ dữ liệu cũ” (`stale`) trong cảnh báo | Lượt này không đọc được phiếu của cấp đó, hoặc Sheet bỗng trả 0 phiếu | Xem nội dung cảnh báo; sửa quyền chia sẻ / tên tab; nếu Sheet thật sự đã được làm trống, chạy `?force=1` |

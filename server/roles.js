@@ -25,7 +25,7 @@
 // Ghép phiếu: dùng MỌI dòng DS Nhân sự (kể cả dòng đã nghỉ, không email, bị thu hồi quyền) gom thành “nhân thân” (scopes.js)
 // để phiếu của người không còn quyền KHÔNG bị đưa cho đồng nghiệp trùng họ tên.
 import { CAPS, CAP_INFO, TO_BGH, TO_OTHER, fold, nameKey, clean, cellStr, hash53, normTo, parseCaps, emailsIn } from '../lib/shared.js';
-import { matchRecords, effectiveTo, scopeIdLevel, scopeIdTo, scopeIdPerson, toLabel } from './scopes.js';
+import { matchRecords, effectiveTo, applyStaffTos, scopeIdLevel, scopeIdTo, scopeIdPerson, toLabel } from './scopes.js';
 import { envAdmins } from './auth.js';
 
 export const DEFAULT_ROLES_TAB = 'Phân quyền';
@@ -114,7 +114,7 @@ function assignEmails(rows) {
 
 /* ---------------- Người (theo email) và nhân thân (cụm dòng nhân sự) ---------------- */
 function newPerson(email) {
-  return { key: hash53(email), email, name: '', mas: new Set(), names: new Set(), caps: new Set(), anyLevel: false, rowsByCap: {}, staffTos: {}, fromStaff: false, fromOverride: false, eligible: true };
+  return { key: hash53(email), email, name: '', mas: new Set(), names: new Set(), caps: new Set(), anyLevel: false, rowsByCap: {}, fromStaff: false, fromOverride: false, eligible: true };
 }
 
 /**
@@ -198,7 +198,8 @@ function movedWarnings(humans, levels) {
  * @param {object[]} [p.rolesRows]  parseRolesTable().rows
  * @param {object} [p.env]          ADMIN_EMAILS
  * @returns {{ access: Record<string, {email, name, roles, scopes}>, people: object[], tos: {cap,to}[], warnings: string[],
- *   stats: object, humans: object[], recKeys: Map<object,{tp,op}>, rowKey: (row)=>string }}
+ *   stats: object, humans: object[], recKeys: Map<object,{tp,op,ops?,tg?,og?}>, rowKey: (row)=>string,
+ *   rowTo: (row, cap)=>string }}  rowTo: tổ trong cấp `cap` của người có dòng DS đó (cùng nguồn với tổ trên phiếu)
  */
 export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
   const warnings = [];
@@ -240,7 +241,6 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
       for (const c of row.caps || []) p.caps.add(c);
       if (row.lienCap) p.anyLevel = true;
       (p.rowsByCap[cap] ||= []).push(row);
-      if (row.to && row.to !== TO_BGH && row.to !== TO_OTHER) (p.staffTos[cap] ||= new Set()).add(row.to);
       if (!ownCap) continue;
       if (row.bghAll) grant(email).bghAll = true;
       if (row.bghCap) grant(email).bghCaps.add(cap);
@@ -295,7 +295,7 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
     grants.delete(e);
   }
 
-  // 5) Nhân thân → ghép phiếu; tổ thực tế theo phiếu
+  // 5) Nhân thân → ghép phiếu; tổ của người và tổ trên phiếu theo DS Nhân sự (DS là chuẩn – xem effectiveTo, applyStaffTos)
   const allPersons = [...people.values()].sort((a, b) => (a.email < b.email ? -1 : 1));
   const humans = buildHumans(rows, owned, allPersons);
   const hidOfRow = new Map();
@@ -308,14 +308,20 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
   }
   warnings.push(...movedWarnings(humans, levels));
   const { byPerson, recKeys, stats: matchStats } = matchRecords(humans, levels);
+  // Tổ theo nhân thân (mọi dòng DS, mọi email của người đó) – một nguồn cho tổ trên phiếu, tổ của phạm vi cá nhân và độ phủ.
+  const { count: retagged, toOf } = applyStaffTos(humans, recKeys, row => (owned.get(row) || []).length > 0);
+  for (const cap of CAPS) if (matchStats[cap]) matchStats[cap].dsTo = retagged[cap] || { tg: 0, og: 0 };
+  const hidOfPerson = new Map();
+  for (const h of humans) for (const p of h.persons) hidOfPerson.set(p.key, h.hid);
   const plist = allPersons.filter(p => p.eligible);
   for (const p of plist) {
     p.matches = byPerson.get(p.key) || [];
     for (const m of p.matches) p.caps.add(m.rec.cap);
     p.tos = {};
+    const hid = hidOfPerson.get(p.key) || '';
     for (const cap of CAPS) {
       if (!p.caps.has(cap)) continue;
-      const t = effectiveTo(p.matches, cap, [...(p.staffTos[cap] || [])]);
+      const t = hid ? toOf(hid, cap).to : effectiveTo(p.matches, cap, []);
       if (t) p.tos[cap] = [t];
     }
   }
@@ -365,5 +371,9 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
     overrides: rolesRows.length,
     match: matchStats,
   };
-  return { access, people: plist, tos: [...tosNeeded.values()], warnings, stats, humans, recKeys, rowKey: row => hidOfRow.get(row) || '' };
+  return {
+    access, people: plist, tos: [...tosNeeded.values()], warnings, stats, humans, recKeys,
+    rowKey: row => hidOfRow.get(row) || '',
+    rowTo: (row, cap) => { const hid = hidOfRow.get(row); return hid ? toOf(hid, cap).to : ''; },
+  };
 }

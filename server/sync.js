@@ -15,7 +15,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { SCHEMA_VERSION_V2, CAPS, CAP_INFO, hash53, parseFormTable, parseStaffTable, LEVELS_SIG } from '../lib/shared.js';
 import { envDomains } from './auth.js';
 import { resolveAccess, parseRolesTable, adminEmails, DEFAULT_ROLES_TAB } from './roles.js';
-import { buildScopes, scopeIdLevel, CHUNK_OPTS, benchCutoff, benchGroups, publishBenchmarks } from './scopes.js';
+import { buildScopes, scopeIdLevel, CHUNK_OPTS, benchCutoff, benchGroups, publishBenchmarks, withKeys, formRecord } from './scopes.js';
 
 export const PATHS = Object.freeze({
   meta: 'v2_meta/global',
@@ -47,6 +47,27 @@ export const DROP_GUARD_RATIO = 0.5;   // số phiếu mới < 50% lần trướ
 // Firestore giới hạn mỗi yêu cầu ghi ~10 MiB (REST còn mã hóa lại chuỗi JSON của khối) → mỗi lô ≤ 6 MiB (ước lượng theo JSON).
 export const MAX_BATCH_BYTES = 2.5 * 1024 * 1024; // lô nhỏ → lô đang dở khi hết giờ kết thúc nhanh (Firestore cho tối đa 10 MiB)
 export { CHUNK_OPTS };
+// v2_config/state ≤ 1 MiB (Firestore) gồm cả state.bench (khóa phiếu đã công bố – khoảng 80 byte / phiếu / năm học).
+export const BENCH_STATE_MAX_BYTES = 600_000;
+
+/**
+ * Giữ state.bench trong giới hạn: quá lớn → bỏ khóa phiếu của nhóm CẤP (chỉ để nhận ra phiếu mới; lần sau suy ra từ mốc công bố
+ * như bản cũ). Khóa của nhóm TỔ luôn giữ (mỗi phiếu chỉ góp vào số công bố của một tổ trong năm học).
+ * @returns {object} state.bench để lưu (cảnh báo đẩy vào `warnings`)
+ */
+export function fitBenchState(st, warnings = [], max = BENCH_STATE_MAX_BYTES) {
+  const size = x => Buffer.byteLength(JSON.stringify(x), 'utf8');
+  const before = size(st);
+  if (before <= max) return st;
+  const out = Object.fromEntries(Object.entries(st).map(([id, p]) => {
+    if (id.startsWith('T|') || !p?.ids) return [id, p];
+    const { ids, ...x } = p; // eslint-disable-line no-unused-vars
+    return [id, x];
+  }));
+  const after = size(out);
+  warnings.push(`Số liệu đối sánh: trạng thái đã lưu lớn (${Math.round(before / 1024)} KB) – bỏ khóa phiếu của nhóm cấp, còn ${Math.round(after / 1024)} KB${after > max ? ' (vẫn lớn: cần tách state.bench sang tài liệu riêng)' : ''}.`);
+  return out;
+}
 const RERUN_MIN_LEFT_MS = 20_000; // chỉ chạy lại (do có yêu cầu chờ) khi còn ít nhất ngần này trước hạn chót của lượt gọi
 const MAX_RERUNS = 2;
 
@@ -167,6 +188,7 @@ async function mapLimit(items, limit, fn) {
 const LIST_CONCURRENCY = 16;
 
 /* ---------------- Dữ liệu lần trước của một cấp (khi Sheet lỗi) ---------------- */
+// Phiếu như trên biểu mẫu (formRecord: bỏ khóa nhân thân, trả lại tổ ghi trên phiếu) – để ghép và áp tổ theo DS Nhân sự hiện tại.
 async function loadPrevLevel(store, cap) {
   const doc = await store.get(scopePath(scopeIdLevel(cap)));
   if (!doc || !Array.isArray(doc.chunkIds)) return null;
@@ -174,7 +196,7 @@ async function loadPrevLevel(store, cap) {
   for (const cid of doc.chunkIds) {
     const c = await store.get(chunkPath(scopeIdLevel(cap), cid));
     if (!c || typeof c.data !== 'string') return null; // không đủ dữ liệu → coi như không có
-    records.push(...JSON.parse(c.data));
+    records.push(...JSON.parse(c.data).map(formRecord));
   }
   return { records, crit: Array.isArray(doc.crit) ? doc.crit : [] };
 }
@@ -183,14 +205,15 @@ async function loadPrevLevel(store, cap) {
 export const publicTrigger = t => (/^user:/.test(String(t || '')) ? 'user' : String(t || ''));
 
 // Phiếu mới / sửa / xóa của phạm vi cấp `s` so với bản đang lưu: chỉ đọc các khối có hash khác lần trước.
-// prevCh: { cid: hash } của lần trước (null → không xác định, trả null). Khóa nhân thân (tp/op) không tính là “sửa”.
+// prevCh: { cid: hash } của lần trước (null → không xác định, trả null). So sánh phiếu NHƯ TRÊN BIỂU MẪU (formRecord): khóa nhân thân
+// (tp/op) và tổ áp theo DS Nhân sự (đổi DS Nhân sự, không đổi phiếu) không tính là “sửa”.
 async function levelChanges(store, s, prevCh) {
   if (!s || !prevCh || typeof prevCh !== 'object') return null;
   const now = new Map(s.chunks.map(c => [c.id, c]));
   const oldIds = Object.keys(prevCh).filter(cid => now.get(cid)?.hash !== prevCh[cid]);
   const newIds = s.chunks.filter(c => prevCh[c.id] !== c.hash).map(c => c.id);
   if (!oldIds.length && !newIds.length) return { added: 0, updated: 0, removed: 0 };
-  const sig = r => { const { tp, op, ...x } = r; return JSON.stringify(x); }; // eslint-disable-line no-unused-vars
+  const sig = r => JSON.stringify(formRecord(r));
   const before = new Map();
   for (const cid of oldIds) {
     const d = await store.get(chunkPath(s.id, cid));
@@ -226,7 +249,7 @@ async function fetchAll(cfg, fetchTable) {
 }
 
 // Tăng khi đổi cách dựng phạm vi/quyền/đối sánh mà không triển khai lại (chạy cục bộ; trên Vercel mã triển khai đã nằm trong dấu vân tay).
-export const FP_VERSION = 1;
+export const FP_VERSION = 2; // 2: tổ theo DS Nhân sự (applyStaffTos)
 /**
  * Dấu vân tay của MỌI đầu vào quyết định nội dung ghi ra Firestore: dữ liệu thô các tab đã đọc, chế độ chia sẻ, cấu hình
  * (Sheet/tab, ADMIN_EMAILS, tên miền), thang xếp loại, lần triển khai (mã + biến môi trường) và tuần chốt số liệu đối sánh
@@ -397,11 +420,12 @@ async function syncOnce({ store, fetchTable, cfg, env, trigger, clock, force, lo
   const parseMs = clock() - startMs - fetchMs;
 
   // 4) Quyền + số liệu đối sánh (công bố có “giữ”) + phạm vi
-  const { access, people, tos, warnings: roleWarnings, stats, recKeys, rowKey } = resolveAccess({ levels, rolesRows, env });
+  const { access, people, tos, warnings: roleWarnings, stats, recKeys, rowKey, rowTo } = resolveAccess({ levels, rolesRows, env });
   warnings.push(...roleWarnings);
-  const keyed = r => { const k = recKeys.get(r); return k ? { ...r, tp: k.tp, op: k.op } : r; };
-  const { bench, state: benchState } = publishBenchmarks({ groups: benchGroups(levels, keyed), prev: parseJSON(state.bench, {}), cutoff: benchCutoff(startMs) });
-  const scopes = buildScopes({ levels, people, tos, recKeys, rowKey, bench });
+  const keyed = r => withKeys(r, recKeys.get(r)); // khóa nhân thân + tổ theo DS Nhân sự (như buildScopes)
+  const { bench, state: benchFull } = publishBenchmarks({ groups: benchGroups(levels, keyed), prev: parseJSON(state.bench, {}), cutoff: benchCutoff(startMs) });
+  const benchState = fitBenchState(benchFull, warnings);
+  const scopes = buildScopes({ levels, people, tos, recKeys, rowKey, rowTo, bench });
   const nowMs = clock();
 
   // 5) So sánh với lần trước (hash) → thao tác ghi

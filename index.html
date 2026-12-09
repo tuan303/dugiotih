@@ -847,7 +847,7 @@ html[data-tab="lookup"] #fSubject,html[data-tab="lookup"] #fGrade,html[data-tab=
  *  • Xem trước cục bộ: http://localhost:<cổng>/index.html?local&as=<bí danh> → đọc ./dev-data-v2.json (npm run dry-run),
  *    bỏ qua đăng nhập; <bí danh> là khóa trong dev-data-v2.json.users (admin, bgh_tih, to_thcs, gv_tih…).
  */
-import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, lessonKey, hash53, slug } from './lib/shared.js?v=20261209d'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
+import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, lessonKey, hash53, slug } from './lib/shared.js?v=20261209e'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
 
 /* ======================= CẤU HÌNH ======================= */
 // Cấu hình web của Firebase – công khai theo thiết kế (không phải bí mật; quyền truy cập do security rules quyết định).
@@ -1389,7 +1389,8 @@ function pickNum(src, key, idx) {
 }
 // Chuẩn hóa một khối đối sánh → { label, n, avg, dom: {1..5}, crit: {mã: TB}, totPct, coarse, asOf, sy } (thiếu trường → null).
 // Máy chủ chỉ công bố số GỘP đã làm tròn (điểm 0,1; tỷ lệ 5 %), tính các tuần đã kết thúc của năm học, và chỉ cập nhật khi nhóm
-// có thêm đủ phiếu mới (coarse = true → hiển thị 1 chữ số thập phân). suppressed: nhóm quá ít GV/phiếu → không có điểm.
+// có thêm đủ phiếu mới (coarse = true → hiển thị 1 chữ số thập phân). suppressed: nhóm quá ít GV/phiếu → không có điểm; moved: tổ
+// có phiếu đang được tính vào TB của tổ khác (GV chuyển tổ theo DS Nhân sự – phiếu đã công bố ở lại tổ cũ đến hết năm học).
 function normBench(b, crit, label = '') {
   if (!b || typeof b !== 'object') return null;
   const d0 = b.dom ?? b.domains ?? b.byDomain, c0 = b.crit ?? b.criteria ?? b.byCrit;
@@ -1400,7 +1401,7 @@ function normBench(b, crit, label = '') {
   const totPct = b.pct && typeof b.pct === 'object' ? numOr(b.pct.tot) : L0 && typeof L0 === 'object' && n ? (100 * (+L0.tot || 0)) / n : null;
   const avg = numOr(b.avg ?? b.mean);
   return { label: clean(b.label || b.name || label), n, teachers: numOr(b.teachers), avg, dom, crit: cr, totPct, coarse: !!b.pct,
-    asOf: typeof b.asOf === 'string' ? b.asOf : '', sy: numOr(b.sy), suppressed: !!b.suppressed || avg == null };
+    asOf: typeof b.asOf === 'string' ? b.asOf : '', sy: numOr(b.sy), suppressed: !!b.suppressed || avg == null, moved: !!b.moved };
 }
 // Giá trị đối sánh: số đã làm tròn 0,1 của máy chủ → 1 chữ số thập phân; số tính tại chỗ → 2 chữ số.
 const fB = (b, v) => (v == null || !isFinite(v) ? '–' : b?.coarse ? nf1.format(v) : nf2.format(v));
@@ -2038,8 +2039,10 @@ function agg(list) {
   return { n: list.length, nl: nLes(list), avg: list.length ? s / list.length : null, total: list.length ? st / list.length : null, max: list.length ? sm / list.length : null, lv };
 }
 // Bảng theo tổ (Tổng quan của cấp & Toàn trường): tiết được dự · phiếu · lượt đi dự · GV được dự · điểm TB · phân loại.
-// Tiết / phiếu / điểm: theo tổ của GV DẠY (tg). Lượt đi dự: phiếu GV trong tổ đã nộp khi đi dự giờ, theo tổ người dự ghi trên
-// phiếu (og – như tab “Giáo viên đi dự giờ”), cùng kỳ và bộ lọc. Tổ có trong DS Nhân sự (known) chỉ có lượt đi dự – chưa có
+// Tiết / phiếu / điểm: theo tổ của GV DẠY (tg). Lượt đi dự: phiếu GV trong tổ đã nộp khi đi dự giờ, theo tổ người dự (og – như
+// tab “Giáo viên đi dự giờ”), cùng kỳ và bộ lọc. tg/og: máy chủ đã đặt theo tổ trong DS Nhân sự khi phiếu đã ghép được người có
+// tổ/bộ phận trong DS của cấp (còn lại – chưa ghép, gửi hộ cho người chưa ghép, BGH / “Khác” / không có tổ trong DS – giữ tổ ghi
+// trên phiếu; người dự ghi BGH giữ BGH; xem applyStaffTos ở server/scopes.js). Tổ có trong DS Nhân sự (known) chỉ có lượt đi dự – chưa có
 // tiết được dự trong kỳ – vẫn có một dòng; phiếu BGH đi dự không thuộc tổ nào.
 function toTable(cur, obsList, known, ord) {
   const tau = groupBy(cur, 'tg'), obs = groupBy(obsList.filter(r => r.og && r.og !== TO_BGH), 'og');
@@ -2049,7 +2052,7 @@ function toTable(cur, obsList, known, ord) {
     return { g, a: agg(l), nT: new Set(l.map(r => r.tk)).size, nObs: obs.get(g)?.length || 0 };
   });
 }
-const TO_HEAD = `<tr><th>Tổ</th><th class="r" title="Số tiết thực tế được dự giờ của giáo viên thuộc tổ (theo tổ của GV dạy ghi trên phiếu) – nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết<br>được dự</th><th class="r" title="Số phiếu đánh giá các tiết đó – một tiết có 2 người dự là 2 phiếu. Điểm TB và phân loại tính trên các phiếu">Phiếu</th><th class="r" title="Số phiếu giáo viên trong tổ đã nộp khi đi dự giờ (theo tổ người dự ghi trên phiếu – như tab “Giáo viên đi dự giờ”). Lượt dự của BGH được tính riêng">Lượt<br>đi dự</th><th class="r" title="Giáo viên đã được dự ít nhất 1 tiết / tổng giáo viên đang công tác của tổ – theo tổ trong DS Nhân sự (có thể khác tổ ghi trên phiếu); không theo bộ lọc môn, khối, tìm kiếm">GV<br>được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr>`;
+const TO_HEAD = `<tr><th>Tổ</th><th class="r" title="Số tiết thực tế được dự giờ của giáo viên thuộc tổ – theo tổ của GV dạy trong DS Nhân sự (phiếu chưa ghép được GV trong DS, GV thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu; GV có nhiều tổ trong DS: giữ tổ ghi trên phiếu nếu là một trong các tổ đó). Nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết<br>được dự</th><th class="r" title="Số phiếu đánh giá các tiết đó – một tiết có 2 người dự là 2 phiếu. Điểm TB và phân loại tính trên các phiếu">Phiếu</th><th class="r" title="Số phiếu giáo viên trong tổ đã nộp khi đi dự giờ – theo tổ của người dự trong DS Nhân sự (phiếu gửi hộ: người được ghi ở ô người dự; chưa ghép được người, người dự thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu), như tab “Giáo viên đi dự giờ”. Phiếu ghi người dự thuộc Ban Giám Hiệu được tính riêng (Lượt BGH dự giờ)">Lượt<br>đi dự</th><th class="r" title="Giáo viên đã được dự ít nhất 1 tiết / tổng giáo viên đang công tác của tổ – theo tổ trong DS Nhân sự (người không có tổ/bộ phận trong DS: tổ ghi nhiều nhất trên phiếu của họ); không theo bộ lọc môn, khối, tìm kiếm">GV<br>được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr>`;
 // attrs: thuộc tính bấm của dòng có tiết được dự; dòng chỉ có lượt đi dự dùng obsAttrs (mở tab “Giáo viên đi dự giờ”, lọc theo tổ).
 // Đang lọc môn/khối/người dự/tìm kiếm: tổ có thể có tiết được dự trong kỳ nhưng bị bộ lọc ẩn → nói rõ “theo bộ lọc”.
 function toRowHTML(x, attrs, obsAttrs, cov, color = '') {
@@ -2945,7 +2948,7 @@ function renderSchool(c) {
   }).join('');
 
   // Tổ chuyên môn của cả ba cấp
-  // Lượt đi dự: phiếu GV trong tổ nộp khi đi dự giờ ở cấp đó (tổ người dự ghi trên phiếu), cùng kỳ và bộ lọc.
+  // Lượt đi dự: phiếu GV trong tổ nộp khi đi dự giờ ở cấp đó (tổ người dự theo DS Nhân sự – og), cùng kỳ và bộ lọc.
   const obsAll = obsFiltered(c.R);
   const toRows = live.map(l => {
     const covMap = new Map(l.cov.groups.map(g => [g.group, g]));
@@ -3051,7 +3054,7 @@ function renderMe(c) {
     <div class="card s5"><div class="card-hd"><div><h2>So sánh theo lĩnh vực</h2><p>${noTaught ? 'Chưa có tiết được dự giờ – chỉ hiện mức đối sánh' : `${tC.length ? 'Trong kỳ đang lọc' : 'Toàn bộ tiết được dự (kỳ đang lọc chưa có tiết)'}${multiT ? ` · các tiết ở cấp ${esc(capLabel(bcap))}` : ''}`}</p></div></div>
       <div class="legend" style="margin-bottom:8px"><span style="--c:var(--series)" class="lg-c">Của tôi</span>${bT ? `<span class="lg-ring">TB ${esc(tName)}</span>` : ''}${bL ? `<span class="lg-sq">TB ${esc(lName)}</span>` : ''}</div>
       <div class="dots">${domRows}<div class="dot-axis"><span></span><div class="ax">${ticks.map(x => `<span style="left:${xp(x)}%">${nf1.format(x)}</span>`).join('')}</div><span></span></div></div>
-      <p class="bench-note">${bT || bL ? `Số liệu đối sánh là điểm trung bình ẩn danh${bT ? ` của ${esc(tName)} (${nf0.format(bT.n)} phiếu)` : ''}${bL ? `${bT ? ' và' : ''} toàn cấp ${esc(lName)} (${nf0.format(bL.n)} phiếu)` : ''}${when ? ` – ${esc(when)}` : ''}. ${(bT || bL)?.coarse ? 'Số liệu được làm tròn và chỉ cập nhật khi tổ/cấp có thêm đủ phiếu mới; ' : ''}không hiển thị phiếu của giáo viên khác.` : 'Chưa có số liệu đối sánh của tổ / cấp.'}${toSupp ? ` ${esc(toSupp.label || 'Tổ')} có dưới 3 giáo viên được dự giờ hoặc dưới 5 phiếu đánh giá nên điểm TB tổ chưa được công bố (bảo vệ dữ liệu cá nhân).` : ''}</p></div>
+      <p class="bench-note">${bT || bL ? `Số liệu đối sánh là điểm trung bình ẩn danh${bT ? ` của ${esc(tName)} (${nf0.format(bT.n)} phiếu)` : ''}${bL ? `${bT ? ' và' : ''} toàn cấp ${esc(lName)} (${nf0.format(bL.n)} phiếu)` : ''}${when ? ` – ${esc(when)}` : ''}. ${(bT || bL)?.coarse ? 'Số liệu được làm tròn và chỉ cập nhật khi tổ/cấp có thêm đủ phiếu mới; ' : ''}không hiển thị phiếu của giáo viên khác.` : 'Chưa có số liệu đối sánh của tổ / cấp.'}${toSupp ? ` ${esc(toSupp.label || 'Tổ')} ${toSupp.moved ? 'có phiếu đã được tính vào điểm TB của tổ khác trong năm học này (phiếu ghi tổ khác hoặc giáo viên chuyển tổ trong DS Nhân sự); các phiếu còn lại có dưới 3 giáo viên được dự giờ hoặc dưới 5 phiếu đánh giá' : 'có dưới 3 giáo viên được dự giờ hoặc dưới 5 phiếu đánh giá'} nên điểm TB tổ chưa được công bố (bảo vệ dữ liệu cá nhân).` : ''}${bT?.moved ? ` Điểm TB ${esc(tName)} năm học này không gồm các phiếu đã được tính ở tổ khác (phiếu ghi tổ khác hoặc giáo viên chuyển tổ trong DS Nhân sự).` : ''}</p></div>
     <div class="card s6"><div class="card-hd"><div><h2>Điểm mạnh</h2><p>Tiêu chí cao hơn ${esc(refLb)} nhiều nhất</p></div></div>${noTaught ? emptyHTML('Chưa có tiết được dự giờ để so sánh.') : strong.length ? `<div class="weak-list">${strong.map(k => item(k, true)).join('')}</div>` : emptyHTML('Chưa có tiêu chí nào cao hơn mức đối sánh.')}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Cần cải thiện</h2><p>Tiêu chí thấp hơn ${esc(refLb)} nhiều nhất</p></div></div>${noTaught ? emptyHTML('Chưa có tiết được dự giờ để so sánh.') : weak.length ? `<div class="weak-list">${weak.map(k => item(k, false)).join('')}</div>` : `<div class="allgood">${ICON.check}Không có tiêu chí nào thấp hơn mức đối sánh.</div>`}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Các tiết tôi được dự giờ</h2><p>${tpTxt(nLes(t), t.length)} trong kỳ · mỗi phiếu kèm nhận xét đầy đủ của người dự · bấm để xem điểm từng tiêu chí</p></div>${t.length ? `<div class="act"><button class="btn" id="expMeT">${ICON.dl}Xuất CSV</button></div>` : ''}</div>

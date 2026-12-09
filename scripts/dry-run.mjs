@@ -151,7 +151,7 @@ async function main() {
       console.log(`   ${pad(to, 24)} ${lpad(x.tg, 7)} ${lpad(x.og, 6)} ${lpad(x.staff, 4)} ${lpad(x.eff, 7)}  ${[...x.raw].join(' | ')}${flag}`);
     }
     const rowsN = act.filter(s => s.to !== TO_BGH).length;
-    console.log(`   (Độ phủ = danh sách GV dùng cho “Dự giờ & độ phủ”: bỏ dòng trùng, bỏ dòng ghi cấp khác, tổ theo biểu mẫu nếu biểu mẫu chưa từng ghi tổ trong DS; ${rowsN} dòng DS → ${(lscope?.doc.staff || []).length} GV)`);
+    console.log(`   (Độ phủ = danh sách GV dùng cho “Dự giờ & độ phủ”: bỏ dòng trùng, bỏ dòng ghi cấp khác, tổ theo DS Nhân sự – người không có tổ/bộ phận trong DS: tổ biểu mẫu ghi nhiều nhất; ${rowsN} dòng DS → ${(lscope?.doc.staff || []).length} GV)`);
   }
 
   console.log('\n=== VAI TRÒ ===');
@@ -182,6 +182,7 @@ async function main() {
     console.log(`   Người dạy được ghép : ${m.taught}/${m.records} (${pct(m.taught, m.records)})  [${Object.entries(m.taughtHow).map(([k, v]) => `${k} ${v}`).join(', ')}]`);
     console.log(`   Người dự được ghép  : ${m.observed}/${m.records} (${pct(m.observed, m.records)})`);
     if (m.heldBack) console.log(`   Ghép được người nhưng người đó không có tài khoản được phép (nghỉ / bị thu hồi / email trùng): ${m.heldBack} phiếu – không hiển thị cho ai`);
+    if (m.dsTo?.tg || m.dsTo?.og) console.log(`   Phiếu ghi tổ khác DS Nhân sự (đã tính theo tổ trong DS): tổ GV dạy ${m.dsTo.tg} phiếu · tổ người dự ${m.dsTo.og} phiếu`);
     const same = (levels[cap]?.records || []).filter(x => fold(x.tn) && fold(x.tn) !== 'khong ro' && fold(x.tn) === fold(x.on));
     if (same.length) {
       console.log(`   ⚠ Phiếu ghi họ tên GV dạy TRÙNG họ tên người dự (${same.length}) – cần sửa trên Sheet; hệ thống xác định người dạy theo mã GV dạy, người dự theo email/mã người dự:`);
