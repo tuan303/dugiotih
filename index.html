@@ -847,7 +847,7 @@ html[data-tab="lookup"] #fSubject,html[data-tab="lookup"] #fGrade,html[data-tab=
  *  • Xem trước cục bộ: http://localhost:<cổng>/index.html?local&as=<bí danh> → đọc ./dev-data-v2.json (npm run dry-run),
  *    bỏ qua đăng nhập; <bí danh> là khóa trong dev-data-v2.json.users (admin, bgh_tih, to_thcs, gv_tih…).
  */
-import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, hash53, slug } from './lib/shared.js?v=20261209b'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
+import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, hash53, slug } from './lib/shared.js?v=20261209c'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
 
 /* ======================= CẤU HÌNH ======================= */
 // Cấu hình web của Firebase – công khai theo thiết kế (không phải bí mật; quyền truy cập do security rules quyết định).
@@ -964,7 +964,7 @@ const lvChip = (key, avg) => `<span class="lv lv-${key}">${LVMAP[key].name}${avg
 
 /* ======================= Trạng thái ======================= */
 const S = {
-  records: [], byId: new Map(), crit: [], staff: [], bghStaff: [], staffOk: false, staffOff: new Map(), bghOff: [],
+  records: [], byId: new Map(), crit: [], staff: [], bghStaff: [], staffOk: false, staffOff: new Map(), staffMoved: new Map(), bghOff: [],
   loadedAt: null, ready: false, partial: false, lastSig: '', newIds: new Set(),
   view: document.documentElement.dataset.view || 'gate', entered: false, signingOut: false,
   email: '', gateMsg: null, syncing: false, liveErr: '', listenAt: 0,
@@ -1321,7 +1321,7 @@ function scopeData(s) {
   const crits = new Map(); const critCache = c => { if (!crits.has(c)) crits.set(c, critOf(doc, c)); return crits.get(c); };
   const critKey = hash53(JSON.stringify(doc.crit || null));
   const chunkSig = ids.map(id => { const ch = s.chunks.get(id); return `${id}:${ch ? (ch.hash || (typeof ch.data === 'string' ? hash53(ch.data) : '?')) : '-'}`; }).join(',');
-  const key = `${s.id}|${critKey}|${chunkSig}|${hash53(JSON.stringify([doc.hash || null, doc.staff || null, doc.bgh || null, doc.staffOff || null, doc.bghOff || null, doc.benchmarks || null, doc.to || '', doc.label || '']))}`;
+  const key = `${s.id}|${critKey}|${chunkSig}|${hash53(JSON.stringify([doc.hash || null, doc.staff || null, doc.bgh || null, doc.staffOff || null, doc.staffMoved || null, doc.bghOff || null, doc.benchmarks || null, doc.to || '', doc.label || '']))}`;
   if (s.out && s.out.key === key) return s.out;
   const byId = new Map();
   for (const id of ids) {
@@ -1352,17 +1352,26 @@ function staffOf(doc) {
   const bgh = [], seenB = new Set();
   for (const x of all) if (x.group === 'Ban Giám Hiệu' && !seenB.has(fold(x.name))) { seenB.add(fold(x.name)); bgh.push(x); }
   const teach = all.filter(x => x.group !== 'Ban Giám Hiệu');
-  return { teach, bgh, ok: teach.length > 0, off: staffOffOf(doc), bghOff: bghOffOf(doc) };
+  return { teach, bgh, ok: teach.length > 0, off: countsOf(doc?.staffOff), moved: countsOf(doc?.staffMoved), bghOff: bghOffOf(doc) };
 }
-// Nhân sự đã nghỉ việc / nghỉ sinh… (máy chủ xác định theo cột Tình trạng làm việc, Ghi chú / Thâm niên của DS Nhân sự):
-// staffOff = số GV/nhân viên theo tổ – không tính vào độ phủ; bghOff = thành viên BGH – không còn trong danh sách BGH.
-function staffOffOf(doc) {
-  const o = doc?.staffOff;
+// Nhân sự không còn tính ở cấp này (máy chủ xác định theo cột Tình trạng làm việc, Ghi chú / Thâm niên của DS Nhân sự):
+// staffOff = số GV/nhân viên đã nghỉ việc / nghỉ sinh… theo tổ, staffMoved = số đã chuyển sang cấp khác theo tổ – cả hai không
+// tính vào độ phủ; bghOff = thành viên BGH đã nghỉ (moved: đã chuyển cấp) – không còn trong danh sách BGH.
+function countsOf(o) {
   return new Map(o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o).filter(([g, n]) => g && g !== TO_BGH && Number.isFinite(+n) && +n > 0).map(([g, n]) => [clean(g), +n]) : []);
 }
 function bghOffOf(doc) {
   const a = Array.isArray(doc?.bghOff) ? doc.bghOff : [];
-  return a.filter(x => x && typeof x.name === 'string' && clean(x.name)).map(x => ({ name: clean(x.name), role: clean(x.role), k: typeof x.k === 'string' ? x.k : '' }));
+  return a.filter(x => x && typeof x.name === 'string' && clean(x.name)).map(x => ({ name: clean(x.name), role: clean(x.role), k: typeof x.k === 'string' ? x.k : '', moved: x.moved === true }));
+}
+// “không tính 3 nhân sự đã nghỉ (nghỉ việc, nghỉ sinh…) và 1 nhân sự đã chuyển cấp” – '' khi không có ai.
+function offTip(nOff, nMoved, unit = 'người') {
+  const a = [nOff ? `${nOff} ${unit} đã nghỉ` : '', nMoved ? `${nMoved} ${unit} đã chuyển cấp` : ''].filter(Boolean);
+  return a.length ? `Không tính ${a.join(', ')}` : '';
+}
+function offNote(nOff, nMoved) {
+  const a = [nOff ? `${nf0.format(nOff)} nhân sự đã nghỉ</b> (nghỉ việc, nghỉ sinh…)` : '', nMoved ? `${nf0.format(nMoved)} nhân sự đã chuyển cấp</b>` : ''].filter(Boolean);
+  return a.length ? `<b>không tính ${a.join(' <b>và ')}` : '';
 }
 const offSum = (m, pred = () => true) => [...(m || [])].reduce((n, [g, v]) => n + (pred(g) ? v : 0), 0);
 
@@ -1614,7 +1623,7 @@ function viewDataset(v) {
       const L = ready[0];
       const crit = L.critCache(v.cap), all = L.list, mine = all.filter(r => fold(r.tg) === want);
       const st = staffOf(L.doc);
-      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, partial: L.partial, gorder: CAP_INFO[v.cap].order,
+      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), moved: new Map([...(st.moved || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, partial: L.partial, gorder: CAP_INFO[v.cap].order,
         covLabel: `Cả ${v.to}`, cmpLabel: v.to, bench: { [v.cap]: { level: benchFrom(all, crit, capLabel(v.cap)), to: benchFrom(mine, crit, v.to) } } };
     }
     const T = ready.find(p => fold(p.doc?.to || '') === want) || (ready.length === 1 ? ready[0] : null);
@@ -1683,7 +1692,7 @@ function applyData() {
   fresh.forEach(r => S.newIds.add(r.id));
   Object.assign(S, {
     vkind: v.kind, partial: !!ds.partial, lastSig: ds.key, records: recs, byId: new Map(recs.map(r => [r.id, r])),
-    crit: ds.crit, staff: ds.staff.teach, bghStaff: ds.staff.bgh, staffOk: ds.staff.teach.length > 0, staffOff: ds.staff.off || new Map(), bghOff: ds.staff.bghOff || [],
+    crit: ds.crit, staff: ds.staff.teach, bghStaff: ds.staff.bgh, staffOk: ds.staff.teach.length > 0, staffOff: ds.staff.off || new Map(), staffMoved: ds.staff.moved || new Map(), bghOff: ds.staff.bghOff || [],
     gorder: ds.gorder || GROUP_ORDER_SEC, covLabel: ds.covLabel || 'Toàn cấp', cmpLabel: ds.cmpLabel || 'toàn cấp',
     levels: ds.levels || [], bench: ds.bench || {}, me: ds.me || null, loadedAt: new Date(),
   });
@@ -2665,21 +2674,23 @@ function renderPerson(v, q, c) {
 function renderCoverage(c) {
   const v = $('#v-coverage');
   const cov = coverage(c.covList);
-  // Nhân sự đã nghỉ việc / nghỉ sinh (không tính vào độ phủ) – theo bộ lọc Tổ đang chọn; BGH đếm riêng.
-  const offTeach = offSum(S.staffOff, g => !S.f.group || g === S.f.group), offBgh = S.bghOff.length;
+  // Nhân sự đã nghỉ việc / nghỉ sinh / chuyển cấp (không tính vào độ phủ) – theo bộ lọc Tổ đang chọn; BGH đếm riêng.
+  const inGrp = g => !S.f.group || g === S.f.group;
+  const offTeach = offSum(S.staffOff, inGrp), movedTeach = offSum(S.staffMoved, inGrp);
+  const movedBgh = S.bghOff.filter(b => b.moved).length, offBgh = S.bghOff.length - movedBgh;
   const today = sod(new Date()), mon = mondayOf(today);
   // BGH
   const bghRecs = S.records.filter(r => r.isBGH);
   const names = new Map();
   S.bghStaff.forEach(s => names.set(fold(s.name), { name: s.name, role: s.role }));
-  // Người dự thuộc BGH có trong phiếu nhưng không còn trong danh sách: thành viên đã nghỉ (bghOff) → gắn nhãn, xếp cuối.
+  // Người dự thuộc BGH có trong phiếu nhưng không còn trong danh sách: thành viên đã nghỉ / chuyển cấp (bghOff) → gắn nhãn, xếp cuối.
   const offK = new Map(S.bghOff.filter(b => b.k).map(b => [b.k, b])), offN = new Map(S.bghOff.map(b => [fold(b.name), b]));
   bghRecs.forEach(r => {
     if (names.has(fold(r.on))) return;
     // khóa nhân thân của máy chủ là chính; họ tên chỉ dùng khi không có khóa để so (tránh gắn nhầm người trùng tên)
     const byN = offN.get(fold(r.on));
     const gone = r.op ? offK.get(r.op) || (byN && !byN.k ? byN : null) : byN;
-    names.set(fold(r.on), gone ? { name: r.on, role: gone.role || 'Ban Giám hiệu', gone: true } : { name: r.on, role: 'Ban Giám hiệu' });
+    names.set(fold(r.on), gone ? { name: r.on, role: gone.role || 'Ban Giám hiệu', gone: true, moved: gone.moved } : { name: r.on, role: 'Ban Giám hiệu' });
   });
   const inP = c.cur.filter(r => r.isBGH);
   const bghRows = [...names.entries()].map(([k, s]) => {
@@ -2697,11 +2708,11 @@ function renderCoverage(c) {
   const hmMax = Math.max(1, ...hm.values());
 
   v.innerHTML = `<div class="grid">
-    <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo tổ</h2><p>Số GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (theo sheet DS Nhân sự)${offTeach ? ` · <b>không tính ${nf0.format(offTeach)} nhân sự đã nghỉ</b> (nghỉ việc, nghỉ sinh…)` : ''}</p></div></div>
+    <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo tổ</h2><p>Số GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (theo sheet DS Nhân sự)${offTeach || movedTeach ? ` · ${offNote(offTeach, movedTeach)}` : ''}</p></div></div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : `<div class="cov-row" style="border-bottom:1px solid var(--line);padding-bottom:10px"><div class="tn">${esc(S.covLabel)}</div><div class="track"><div class="fill" style="width:${pctN(cov.done, cov.total)}%;background:var(--acc-bar)"></div></div><div class="vv"><b>${pct(cov.done, cov.total)}</b> · ${cov.done}/${cov.total}</div></div>` +
-      (cov.groups.length === 1 && cov.groups[0].total === cov.total ? [] : cov.groups).map(g => `<div class="cov-row" data-tip="${esc(`<b>${esc(g.group)}</b><br>Đã dự: ${g.done} GV · Chưa dự: ${g.total - g.done} GV${S.staffOff.get(g.group) ? `<br><span class='tm'>Không tính ${S.staffOff.get(g.group)} người đã nghỉ</span>` : ''}`)}"><div>${esc(g.group)}</div><div class="track"><div class="fill" style="width:${pctN(g.done, g.total)}%"></div></div><div class="vv"><b>${pct(g.done, g.total)}</b> · ${g.done}/${g.total}</div></div>`).join('')}</div>
-    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số tiết trong kỳ đang lọc · tuần này · hôm nay${offBgh ? ` · ${nf0.format(offBgh)} thành viên đã nghỉ không còn trong danh sách` : ''}</p></div></div>
-      ${bghRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Thành viên BGH</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r">Điểm TB đã chấm</th><th>Gần nhất</th></tr></thead><tbody>${bghRows.map(b => `<tr${b.gone ? ' class="gone"' : ''}><td><div class="tn">${esc(b.name)}</div><div class="ts">${esc(b.role)}${b.gone ? ' · <b>đã nghỉ</b>' : ''}</div></td><td class="r num score">${b.p}</td><td class="r num">${b.week}</td><td class="r num">${b.today}</td><td class="r num">${f2(b.avg)}</td><td class="num">${b.last ? fmtD(b.last.day) : '<span class="ts">Chưa dự</span>'}</td></tr>`).join('')}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
+      (cov.groups.length === 1 && cov.groups[0].total === cov.total ? [] : cov.groups).map(g => `<div class="cov-row" data-tip="${esc(`<b>${esc(g.group)}</b><br>Đã dự: ${g.done} GV · Chưa dự: ${g.total - g.done} GV${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group)) ? `<br><span class='tm'>${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group))}</span>` : ''}`)}"><div>${esc(g.group)}</div><div class="track"><div class="fill" style="width:${pctN(g.done, g.total)}%"></div></div><div class="vv"><b>${pct(g.done, g.total)}</b> · ${g.done}/${g.total}</div></div>`).join('')}</div>
+    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số tiết trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
+      ${bghRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Thành viên BGH</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r">Điểm TB đã chấm</th><th>Gần nhất</th></tr></thead><tbody>${bghRows.map(b => `<tr${b.gone ? ' class="gone"' : ''}><td><div class="tn">${esc(b.name)}</div><div class="ts">${esc(b.role)}${b.gone ? ` · <b>${b.moved ? 'đã chuyển cấp' : 'đã nghỉ'}</b>` : ''}</div></td><td class="r num score">${b.p}</td><td class="r num">${b.week}</td><td class="r num">${b.today}</td><td class="r num">${f2(b.avg)}</td><td class="num">${b.last ? fmtD(b.last.day) : '<span class="ts">Chưa dự</span>'}</td></tr>`).join('')}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
     <div class="card s7"><div class="card-hd"><div><h2>Giáo viên chưa được dự giờ trong kỳ</h2><p>${S.staffOk ? `${nf0.format(cov.total - cov.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}` : ''}</p></div>${S.staffOk && cov.total - cov.done ? `<div class="act"><button class="btn" id="expMiss">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
       cov.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4>${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>
@@ -2863,16 +2874,17 @@ function renderSchool(c) {
       ${rowsH.length > 1 ? `<tr class="sep"><td colspan="${crit0.length + 2}"></td></tr><tr><td class="rh">Chênh lệch<small>cao – thấp</small></td>${crit0.map(k => { const vs = rowsH.map(r => ({ l: r.l, v: r.m.get(k.code)?.avg })).filter(x => x.v != null); if (vs.length < 2) return '<td class="gap">–</td>'; vs.sort((a, b) => b.v - a.v); const g = vs[0].v - vs[vs.length - 1].v; return `<td class="gap${g >= 0.3 ? ' hi' : ''}" data-tip="${esc(`<b>${k.code}</b> ${esc(k.short)}<br>Cao nhất: ${esc(vs[0].l.label)} ${f2(vs[0].v)}<br>Thấp nhất: ${esc(vs[vs.length - 1].l.label)} ${f2(vs[vs.length - 1].v)}`)}">${nf2.format(g)}</td>`; }).join('')}<td></td></tr>` : ''}
       </tbody></table></div><div class="scale"><span>${f2(hlo)}</span><span class="g" style="background:linear-gradient(90deg,${seqColor(0).bg},${seqColor(.5).bg},${seqColor(1).bg})"></span><span>${f2(hhi)}</span><span style="margin-left:8px">Chênh lệch tô <b style="color:var(--down)">đỏ</b> khi các cấp lệch nhau ≥ 0,30 điểm</span></div>` : emptyHTML();
 
-  // Độ phủ theo cấp – không tính nhân sự đã nghỉ việc / nghỉ sinh (máy chủ đếm theo DS Nhân sự của từng cấp).
+  // Độ phủ theo cấp – không tính nhân sự đã nghỉ việc / nghỉ sinh / chuyển sang cấp khác (máy chủ đếm theo DS Nhân sự của từng cấp).
   // Ghi theo TỪNG cấp, không cộng dồn: người có tên trong DS của hai cấp sẽ bị đếm hai lần nếu cộng.
-  const offByLv = () => L.filter(l => l.state === 'ready').map(l => [l.label, offSum(l.staff?.off)]).filter(([, n]) => n > 0);
+  const byLv = f => L.filter(l => l.state === 'ready').map(l => [l.label, f(l)]).filter(([, n]) => n > 0);
   const offTxt = a => a.map(([lb, n]) => `${esc(lb)} ${nf0.format(n)}`).join(' · ');
-  const offT = offByLv(), offB = L.filter(l => l.state === 'ready' && l.staff?.bghOff?.length).map(l => [l.label, l.staff.bghOff.length]);
+  const offT = byLv(l => offSum(l.staff?.off)), movedT = byLv(l => offSum(l.staff?.moved));
+  const offB = byLv(l => (l.staff?.bghOff || []).filter(b => !b.moved).length), movedB = byLv(l => (l.staff?.bghOff || []).filter(b => b.moved).length);
   const covRows = L.map(l => {
     if (l.state !== 'ready') return `<div class="cov-row"><div class="tt">${capDot(l.cap)}${esc(l.label)}</div><div class="ts">${l.state === 'disabled' ? 'Chưa kết nối dữ liệu' : 'Chưa có dữ liệu'}</div><div></div></div>`;
     if (!l.cov.total) return `<div class="cov-row"><div class="tt">${capDot(l.cap)}${esc(l.label)}</div><div class="ts">Chưa đọc được DS nhân sự</div><div class="vv">${nf0.format(l.nT)} GV</div></div>`;
-    const offL = offSum(l.staff?.off);
-    return `<div class="cov-row" data-goview="L_${l.cap}" data-gotab="coverage" style="cursor:pointer" data-tip="${esc(`<b>${esc(l.label)}</b><br>Đã dự: ${l.cov.done} GV · Chưa dự: ${l.cov.total - l.cov.done} GV${offL ? `<br>Không tính ${offL} nhân sự đã nghỉ` : ''}<br><span class='tm'>Bấm để xem chi tiết theo tổ</span>`)}"><div class="tt">${capDot(l.cap)}${esc(l.label)}</div><div class="track"><div class="fill" style="width:${pctN(l.cov.done, l.cov.total)}%;background:var(--c-${l.cap})"></div></div><div class="vv"><b>${pct(l.cov.done, l.cov.total)}</b> · ${l.cov.done}/${l.cov.total}</div></div>`;
+    const offL = offTip(offSum(l.staff?.off), offSum(l.staff?.moved), 'nhân sự');
+    return `<div class="cov-row" data-goview="L_${l.cap}" data-gotab="coverage" style="cursor:pointer" data-tip="${esc(`<b>${esc(l.label)}</b><br>Đã dự: ${l.cov.done} GV · Chưa dự: ${l.cov.total - l.cov.done} GV${offL ? `<br>${offL}` : ''}<br><span class='tm'>Bấm để xem chi tiết theo tổ</span>`)}"><div class="tt">${capDot(l.cap)}${esc(l.label)}</div><div class="track"><div class="fill" style="width:${pctN(l.cov.done, l.cov.total)}%;background:var(--c-${l.cap})"></div></div><div class="vv"><b>${pct(l.cov.done, l.cov.total)}</b> · ${l.cov.done}/${l.cov.total}</div></div>`;
   }).join('') + (covT ? `<div class="cov-row" style="border-top:1px solid var(--line)"><div class="tn" title="Mỗi giáo viên chỉ tính một lần dù có tên trong DS nhân sự của nhiều cấp">Toàn trường</div><div class="track"><div class="fill" style="width:${pctN(covD, covT)}%;background:var(--c-all)"></div></div><div class="vv"><b>${pct(covD, covT)}</b> · ${covD}/${covT}</div></div>` : '');
   const missTxt = live.filter(l => l.cov.total).map(l => `${esc(l.label)}: <b>${nf0.format(l.cov.total - l.cov.done)}</b>`).join(' · ');
 
@@ -2880,7 +2892,7 @@ function renderSchool(c) {
   const bghRows = live.map(l => {
     const all = l.recAll.filter(r => r.isBGH);
     // Thành viên đã dự: chỉ thành viên ĐANG CÔNG TÁC trong danh sách BGH của cấp (khớp khóa nhân thân hoặc họ tên) – không
-    // tính người đã nghỉ hay BGH cấp khác dự giờ ở cấp này, để tử số không vượt mẫu số.
+    // tính người đã nghỉ / chuyển cấp hay BGH cấp khác dự giờ ở cấp này, để tử số không vượt mẫu số.
     const staffN = l.staff.bgh.length;
     const memberOf = r => l.staff.bgh.findIndex(b => (b.k && r.op ? b.k === r.op : fold(b.name) === fold(r.on)));
     const members = staffN ? new Set(l.bgh.map(memberOf).filter(i => i >= 0)).size : new Set(l.bgh.map(r => fold(r.on))).size;
@@ -2904,9 +2916,9 @@ function renderSchool(c) {
     <div class="card s5"><div class="card-hd"><div><h2>Điểm trung bình theo ${unit}</h2><p>So sánh các cấp trên cùng thang 5 điểm · nét đứt là ngưỡng Tốt</p></div></div>
       <div class="legend" style="margin-bottom:6px">${live.map(l => `<span class="lg-${SHAPES[l.cap]}" style="--c:var(--c-${l.cap})">${esc(l.label)}</span>`).join('')}</div><div class="chart" id="chMl"></div></div>
     <div class="card s12"><div class="card-hd"><div><h2>Điểm TB theo tiêu chí × cấp</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng) · hàng cuối là mức chênh lệch giữa các cấp · di chuột để xem nội dung tiêu chí</p></div></div>${heat}</div>
-    <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo cấp</h2><p>GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (sheet DS Nhân sự của từng cấp)${offT.length ? ` · <b>không tính nhân sự đã nghỉ</b> (${offTxt(offT)})` : ''}</p></div></div>${covRows}${missTxt ? `<p class="bench-note">GV chưa được dự giờ trong kỳ – ${missTxt}</p>` : ''}</div>
-    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ theo cấp</h2><p>Lượt dự trong kỳ đang lọc · tuần này · hôm nay · bấm một dòng để xem chi tiết${offB.length ? ` · danh sách BGH không gồm thành viên đã nghỉ (${offTxt(offB)})` : ''}</p></div></div>
-      ${bghRows ? `<div class="tbl-wrap"><table><thead><tr><th>Cấp</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r" title="Thành viên BGH đang công tác đã dự ít nhất 1 tiết trong kỳ / số thành viên BGH đang công tác (không tính người đã nghỉ)">Thành viên đã dự</th><th class="r" title="Tỷ lệ phiếu do BGH thực hiện">Tỷ trọng</th><th class="r">Điểm TB đã chấm</th></tr></thead><tbody>${bghRows}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
+    <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo cấp</h2><p>GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (sheet DS Nhân sự của từng cấp)${offT.length || movedT.length ? ` · <b>không tính ${[offT.length ? `nhân sự đã nghỉ</b> (${offTxt(offT)})` : '', movedT.length ? `nhân sự đã chuyển cấp</b> (${offTxt(movedT)})` : ''].filter(Boolean).join(' <b>và ')}` : ''}</p></div></div>${covRows}${missTxt ? `<p class="bench-note">GV chưa được dự giờ trong kỳ – ${missTxt}</p>` : ''}</div>
+    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ theo cấp</h2><p>Lượt dự trong kỳ đang lọc · tuần này · hôm nay · bấm một dòng để xem chi tiết${offB.length || movedB.length ? ` · danh sách BGH không gồm thành viên ${[offB.length ? `đã nghỉ (${offTxt(offB)})` : '', movedB.length ? `đã chuyển cấp (${offTxt(movedB)})` : ''].filter(Boolean).join(' và ')}` : ''}</p></div></div>
+      ${bghRows ? `<div class="tbl-wrap"><table><thead><tr><th>Cấp</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r" title="Thành viên BGH đang công tác đã dự ít nhất 1 tiết trong kỳ / số thành viên BGH đang công tác (không tính người đã nghỉ / chuyển cấp)">Thành viên đã dự</th><th class="r" title="Tỷ lệ phiếu do BGH thực hiện">Tỷ trọng</th><th class="r">Điểm TB đã chấm</th></tr></thead><tbody>${bghRows}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Tổ chuyên môn của các cấp</h2><p>Tổ của giáo viên dạy · bấm một dòng để mở dashboard của cấp đó, lọc sẵn theo tổ</p></div></div>
       ${toRows ? `<div class="tbl-wrap"><table><thead><tr><th>Tổ</th><th class="r">Số tiết</th><th class="r">GV được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr></thead><tbody>${toRows}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;

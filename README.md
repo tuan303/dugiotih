@@ -118,23 +118,35 @@ Email, Thâm niên, Ghi chú, Tình trạng làm việc…*). So khớp **không
 
 1. Chỉ xét nhân sự **đang làm việc**, theo cột **“Tình trạng làm việc”** (hoặc *Trạng thái*, *Tình trạng*):
    - **đã nghỉ** → **không tính**: mọi giá trị có chữ “nghỉ” (*Đã nghỉ việc, Nghỉ sinh, Nghỉ hưu, Tạm nghỉ…*), và
-     *Thôi việc, Thai sản, Về hưu, Chuyển công tác, Chuyển trường, Hết (hạn) hợp đồng, Không làm việc, Chưa đi làm lại…*;
+     *Thôi việc, Thai sản, Về hưu, Chuyển công tác, Chuyển trường (khác), Hết (hạn) hợp đồng, Không làm việc, Chưa đi làm lại…*;
+   - **chuyển sang cấp khác** của trường → **không tính ở cấp này** (đếm riêng là “chuyển cấp”): ô bắt đầu bằng *Chuyển
+     lên cấp THPT, Chuyển cấp THCS, Chuyển sang THPT, Chuyển xuống Tiểu học, Chuyển lên cấp 3, Chuyển sang dạy THCS, Chuyển
+     (cấp) THCS lên THPT, Chuyển từ THCS lên THPT, Chuyển cấp THCS → THPT, Chuyển cấp 2 lên 3, Chuyển cấp…* mà cấp **đích**
+     (cấp đứng sau *lên / xuống / sang / về* hay mũi tên; ô chỉ nêu một cấp thì là cấp đó, trừ khi đứng sau *từ / khỏi*)
+     **khác** cấp của Sheet (hoặc không nêu cấp). Người đó được tính – và có quyền xem – ở cấp mới **theo dòng của họ trong
+     DS Nhân sự cấp mới** (cùng mã, họ tên, email); chưa có dòng đó → lượt đồng bộ cảnh báo. Ghi chuyển **tới** cấp của
+     Sheet (*Chuyển cấp THCS* trong Sheet THCS, *Chuyển từ THPT*) → vẫn tính như đang làm. Sau cấp đích chỉ nên ghi thêm ngày
+     (*từ 01/11/2026, từ HK2*), *dạy Toán*, *tổ Toán* hay *theo QĐ số…*. Ô nêu **trường / nơi khác** (*Chuyển về THCS Nguyễn
+     Du*), ghi thêm thôi việc hay thời điểm tương lai (*…, đã thôi việc*, *…từ năm học sau*), hai cấp không rõ chiều (*Chuyển
+     sang THCS và THPT*) hay *cấp dưỡng, cấp phó* → **chưa nhận ra** (vẫn tính, có cảnh báo) – sửa lại cho rõ;
    - **đã đi làm lại** → **tính**, kể cả khi *Ghi chú / Thâm niên* còn ghi “nghỉ sinh…”: ô bắt đầu bằng *Đã đi làm lại,
      Đi làm trở lại, Quay lại làm việc, Hết nghỉ sinh, Hết thai sản, Nghỉ sinh xong…*;
-   - còn lại – ô **trống**, *Đang làm việc, Biên chế, Hợp đồng, Sắp nghỉ sinh…* hoặc giá trị chưa nhận ra (vd. “-”, “TRUE”)
+   - còn lại – ô **trống**, *Đang làm việc, Biên chế, Hợp đồng, Sắp nghỉ sinh, Sắp chuyển cấp, Liên cấp, Giám sát, Chuyển
+     bộ môn / GVBM / tổ Toán / bộ phận văn phòng / lớp (của cấp này), Chuyển sang thỉnh giảng / chính thức…* (phần sau chỉ là
+     môn, tổ, bộ phận, ngày – không nêu cấp học, trường hay nơi khác) hoặc giá trị chưa nhận ra (vd. “-”, “TRUE”)
      → như trước: *Ghi chú* / *Thâm niên* (và cột tình trạng khác) chứa chữ “nghỉ” → không tính. Nghĩa là người đã ghi
      “Nghỉ việc từ…” ở Ghi chú mà cột tình trạng điền nhầm “Đang làm việc” **vẫn không được tính / cấp lại quyền**.
 
    Một người có **nhiều dòng** (cùng mã + họ tên trong một Sheet, vd. dòng tổ cũ chưa xóa): tính theo các dòng **có
-   email** – một dòng ghi đã nghỉ thì cả người không tính (trừ khi có dòng ghi đã đi làm lại); ghi chú cũ ở dòng tổ cũ
+   email** – một dòng ghi đã nghỉ / chuyển cấp thì cả người không tính (trừ khi có dòng ghi đã đi làm lại); ghi chú cũ ở dòng tổ cũ
    không làm mất người đang làm. Người có tên ở Sheet của nhiều cấp cần ghi tình trạng ở từng Sheet.
 
-   Người không còn làm việc **không được tính vào độ phủ dự giờ**, không còn trong danh sách BGH và **không được tự cấp
-   quyền** xem dashboard (cần thì cấp lại bằng tab Phân quyền, vd. vai trò `Giáo viên` cho người nghỉ sinh); phiếu cũ
-   của họ vẫn giữ trong thống kê. Thẻ “Dự giờ & độ phủ” ghi rõ số người không tính, theo tổ / theo cấp; bảng BGH gắn
-   nhãn “đã nghỉ” cho thành viên đã nghỉ còn phiếu trong kỳ. Lượt đồng bộ **cảnh báo** (nhật ký Apps Script / Vercel Logs)
-   các giá trị chưa nhận ra, người ghi “đang làm việc” nhưng Ghi chú có chữ “nghỉ”, và người có nhiều
-   dòng ghi tình trạng khác nhau. Sửa DS Nhân sự **không tự kích hoạt** đồng bộ: bấm “Làm mới” hoặc chờ lượt kế tiếp.
+   Người không còn làm việc (ở cấp đó) **không được tính vào độ phủ dự giờ**, không còn trong danh sách BGH và **không được
+   tự cấp quyền** từ dòng đó (cần thì cấp lại bằng tab Phân quyền, vd. vai trò `Giáo viên` cho người nghỉ sinh); phiếu cũ
+   của họ vẫn giữ trong thống kê. Thẻ “Dự giờ & độ phủ” ghi rõ số người không tính – đã nghỉ và đã chuyển cấp – theo tổ /
+   theo cấp; bảng BGH gắn nhãn “đã nghỉ” / “đã chuyển cấp” cho thành viên còn phiếu trong kỳ. Lượt đồng bộ **cảnh báo**
+   (nhật ký Apps Script / Vercel Logs) các giá trị chưa nhận ra, người ghi “đang làm việc” nhưng Ghi chú có chữ “nghỉ”,
+   người có nhiều dòng ghi tình trạng khác nhau, và người ghi chuyển cấp nhưng chưa có tên trong DS Nhân sự cấp mới. Sửa DS Nhân sự **không tự kích hoạt** đồng bộ: bấm “Làm mới” hoặc chờ lượt kế tiếp.
 2. **BGH liên cấp:** *Tổ/Bộ phận* chứa “Ban lãnh đạo”, hoặc *Chức danh* chứa “Tổng hiệu trưởng”.
 3. **BGH cấp** (của cấp có Sheet đó): *Tổ/Bộ phận* chứa “Ban giám hiệu”, hoặc *Chức danh* chứa “Hiệu trưởng”
    (gồm cả Phó hiệu trưởng), “BGH”, “Thành viên BGH”, “TV BGH”.
@@ -272,7 +284,7 @@ so sánh: tiết ở cấp nào so với số liệu của cấp đó.
 |---|---|---|
 | `v2_meta/global` | `version: 2`, `syncedAtMs`, `levels: [{cap, label, color, enabled, count, syncedAtMs, stale}]` (`stale` = lượt này không đọc được Sheet của cấp đó, đang giữ dữ liệu lần trước), `trigger` (`cron`, `webhook`, `user` – **không** ghi email người bấm đồng bộ), `durationMs` | người có tài liệu `v2_access` |
 | `v2_access/{email viết thường}` | `email`, `name`, `roles: { bghAll, bghCaps: [cap], toTruong: [{cap, to, label}], person: {key, caps} \| null }`, `scopes: [scopeId]`, `updatedAtMs` | **chỉ chính chủ** |
-| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ), `sheetUrl` (chỉ khi Sheet đã riêng tư). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` (số người đã nghỉ của tổ), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
+| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
 | `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp`/`op` = khóa người dạy/người dự đã ghép; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình dự, `to` cả hai) | như trên |
 | `v2_config/state`, `v2_config/lock` | mã băm lần đồng bộ trước, số liệu đối sánh đã công bố (`bench`), người kích hoạt lượt gần nhất (`lastTrigger`), giới hạn tần suất, khóa chống chạy trùng | **chỉ máy chủ** |
 | `v2_config/staff_<cấp>`, `v2_config/roles` | bản lưu gần nhất của “DS Nhân sự” từng cấp và của trang “Phân quyền” – dùng khi lượt sau không đọc được Sheet | **chỉ máy chủ** |

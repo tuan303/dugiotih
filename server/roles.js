@@ -1,8 +1,9 @@
 // Phân quyền v2 – THUẦN (không I/O) để kiểm thử offline.
 //
 // Nguồn quyền:
-//  1) TỰ ĐỘNG từ “DS Nhân sự” của từng cấp (chỉ dòng đang làm việc – cột Tình trạng làm việc ghi đã nghỉ → không tính,
-//     ghi đã đi làm lại → tính, còn lại theo Ghi chú/Thâm niên không có “nghỉ”; xem parseStaffTable):
+//  1) TỰ ĐỘNG từ “DS Nhân sự” của từng cấp (chỉ dòng đang làm việc – cột Tình trạng làm việc ghi đã nghỉ hoặc chuyển sang cấp
+//     khác → không tính, ghi đã đi làm lại → tính, còn lại theo Ghi chú/Thâm niên không có “nghỉ”; xem parseStaffTable.
+//     Người chuyển cấp có quyền theo dòng của họ trong DS Nhân sự cấp mới – chưa có dòng đó → cảnh báo):
 //     • Tổ/Bộ phận ~ “Ban lãnh đạo” hoặc Chức danh ~ “Tổng hiệu trưởng”                 → BGH liên cấp (xem cả 3 cấp)
 //       (cả Tổ/Bộ phận hoặc Chức danh ghi “BGH / Ban giám hiệu liên cấp / toàn trường”, vd. “BGH liên cấp”)
 //     • Tổ/Bộ phận ~ “Ban giám hiệu” hoặc Chức danh ~ “hiệu trưởng / BGH / TV BGH”      → BGH cấp của Sheet đó
@@ -163,6 +164,35 @@ function buildHumans(rows, owned, persons) {
 }
 
 /**
+ * Người ghi CHUYỂN CẤP ở DS Nhân sự cấp cũ (dòng `out: 'moved'`) nhưng chưa có dòng ĐANG LÀM VIỆC trong DS Nhân sự cấp mới
+ * (cấp ghi trong ô; không ghi → mọi cấp khác) → không được tính ở cấp mới và không có quyền tự động từ cấp mới.
+ * Chỉ kết luận khi DS của cấp mới đã đọc được (cấp đang bật, có dòng); người còn dòng đang làm ở chính cấp cũ thì bỏ qua.
+ * @returns {string[]}  một cảnh báo cho mỗi cấp cũ
+ */
+function movedWarnings(humans, levels) {
+  const staffed = CAPS.filter(c => levels[c]?.enabled && (levels[c].staffRows || []).length);
+  const byCap = new Map();
+  for (const h of humans) {
+    const live = new Set(h.rows.filter(x => x.row.active).map(x => x.cap));
+    // Gom theo cấp cũ: một người có thể có nhiều dòng (dòng tổ cũ, dòng không email…) – cấp đích lấy từ mọi dòng ghi chuyển cấp.
+    const moved = new Map();
+    for (const { row, cap } of h.rows) {
+      if (row.active || row.out !== 'moved' || live.has(cap)) continue;
+      if (!moved.has(cap)) moved.set(cap, { row, to: new Set() });
+      if (row.moveTo) moved.get(cap).to.add(row.moveTo);
+    }
+    for (const [cap, { row, to }] of moved) {
+      // cấp đích ghi rõ → chỉ kết luận khi DS của (mọi) cấp đích đã đọc được; không ghi → xét các cấp khác đã có DS
+      const want = to.size ? [...to] : staffed.filter(c => c !== cap);
+      if (!want.length || !want.every(c => staffed.includes(c)) || want.some(c => live.has(c))) continue;
+      if (!byCap.has(cap)) byCap.set(cap, []);
+      byCap.get(cap).push(`${row.name}${row.ma ? ` – mã ${row.ma}` : ''} → ${to.size ? [...to].map(c => CAP_INFO[c].label).join(' / ') : 'chưa ghi cấp mới'}`);
+    }
+  }
+  return [...byCap].map(([cap, list]) => `DS Nhân sự ${CAP_INFO[cap].label}: ${list.length} nhân sự ghi chuyển cấp nhưng chưa có tên (đang làm việc) trong DS Nhân sự của cấp mới (${list.slice(0, 5).join('; ')}${list.length > 5 ? `; … (+${list.length - 5})` : ''}) – không tính ở ${CAP_INFO[cap].label}, chưa được tính ở cấp mới và không tự có quyền xem từ cấp mới; thêm họ vào DS Nhân sự của cấp mới (cùng mã, họ tên, email) hoặc sửa cột tình trạng.`);
+}
+
+/**
  * @param {object} p
  * @param {Record<string, {enabled?:boolean, staffRows?:object[], records?:object[]}>} p.levels  theo cấp
  * @param {object[]} [p.rolesRows]  parseRolesTable().rows
@@ -276,6 +306,7 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
       for (const f of h.folds) p.names.add(f);
     }
   }
+  warnings.push(...movedWarnings(humans, levels));
   const { byPerson, recKeys, stats: matchStats } = matchRecords(humans, levels);
   const plist = allPersons.filter(p => p.eligible);
   for (const p of plist) {

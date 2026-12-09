@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseFormTable, parseStaffTable, normTo, toRule, normGroup, parseCaps, normMa, emailsIn, normEmail, isLeaveNote,
-  staffRoleFlags, hydrate, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords, isLeaveStatus, staffStatusOf,
+  staffRoleFlags, hydrate, hash53, fold, nameKey, slug, CAPS, CAP_INFO, TO_BGH, TO_TG, chunkRecords, isLeaveStatus, staffStatusOf, classifyStaffStatus,
   LEVELS, LEVELS_SIG, levelOf, levelName,
 } from '../lib/shared.js';
 import {
@@ -178,43 +178,157 @@ describe('parseStaffTable – DS Nhân sự + cờ vai trò tự động', () =>
       ['R', 'Tổ Toán', 'GV Toán', 'Nghỉ sinh 3/2026 – 9/2026', 'Đã đi làm lại'],
       ['U', 'Tổ Toán', 'GV Toán', 'Nghỉ thai sản', 'Hết thai sản'],
       ['P', 'Tổ Toán', 'GV Toán', '', 'Sắp nghỉ sinh'],
+      // chuyển sang cấp khác → không tính ở cấp này (kể cả BGH); chuyển TỚI cấp này / Liên cấp → như đang làm
+      ['W', 'Tổ Toán', 'GV Toán', '', 'Chuyển lên cấp THPT'],
+      ['Y', 'Ban giám hiệu THCS', 'Phó Hiệu trưởng', '', 'Đã chuyển sang THPT từ 01/11/2026'],
+      ['X', 'Tổ Toán', 'GV Toán', '', 'Chuyển cấp THCS'],
+      ['Z', 'Tổ Toán', 'GV Toán', '', 'Liên cấp'],
     ];
     const t = { cols: cols.map(label => ({ label, type: 'string' })), rows: data.map(([n, to, role, note, st], i) => ({ c: [100 + i, n, 'THCS', to, role, `${n.toLowerCase()}@x.vn`, note, st].map(v => (v === '' ? null : { v })) })) };
     const p = parseStaffTable(t, { cap: 'thcs' });
     const act = Object.fromEntries(p.rows.map(r => [r.name, r.active]));
     assert.deepEqual(act, { A: false, B: true, C: false, D: false, E: false, G: false, H: false, I: true, K: false, T: false, L: false, M: false, N: true, V: true,
-      F: false, Q: false, S: false, O: true, R: true, U: true, P: true });
+      F: false, Q: false, S: false, O: true, R: true, U: true, P: true, W: false, Y: false, X: true, Z: true });
+    // lý do không tính: chuyển cấp (kèm cấp đích nếu ghi) / đã nghỉ (kể cả chỉ theo Ghi chú); dòng đang làm không có out
+    const why = Object.fromEntries(p.rows.filter(r => !r.active).map(r => [r.name, r.out + (r.moveTo ? '→' + r.moveTo : '')]));
+    assert.deepEqual(why, { A: 'left', C: 'left', D: 'left', E: 'left', G: 'left', H: 'left', K: 'left', T: 'left', L: 'left', M: 'left',
+      F: 'left', Q: 'left', S: 'left', W: 'moved→thpt', Y: 'moved→thpt' });
+    assert.ok(p.rows.filter(r => r.active).every(r => !('out' in r) && !('moveTo' in r)));
     assert.equal(p.rows.find(r => r.name === 'A').status, 'Đã nghỉ việc');
-    assert.deepEqual(p.bgh.map(b => b.name), ['B'], 'BGH đã nghỉ việc không còn trong danh sách BGH');
-    assert.deepEqual(p.teach.map(x => x.name).sort(), ['I', 'N', 'O', 'P', 'R', 'U', 'V']);
+    assert.deepEqual(p.bgh.map(b => b.name), ['B'], 'BGH đã nghỉ việc / chuyển cấp không còn trong danh sách BGH');
+    assert.deepEqual(p.teach.map(x => x.name).sort(), ['I', 'N', 'O', 'P', 'R', 'U', 'V', 'X', 'Z']);
     assert.equal(p.statusCol, 'Tình trạng làm việc');
-    assert.deepEqual(p.issues.unknownStatus.map(([v]) => v).sort(), ['-', 'Biệt phái', 'Chuyển sang chính thức', 'FALSE'].sort());
+    assert.deepEqual(p.issues.unknownStatus.map(([v]) => v).sort(), ['-', 'Biệt phái', 'FALSE'].sort());
     assert.deepEqual(p.issues.statusVsNote, ['F', 'Q', 'S']);
     assert.deepEqual(p.issues.mixed, []);
     // tiêu đề “Trạng thái” cũng được nhận
     const t2 = { ...t, cols: t.cols.map(c => (c.label === 'Tình trạng làm việc' ? { ...c, label: 'Trạng thái' } : c)) };
     assert.equal(parseStaffTable(t2, { cap: 'thcs' }).rows.find(r => r.name === 'C').active, false);
   });
-  test('staffStatusOf: đã nghỉ / đã đi làm lại / đang làm / chưa nhận ra', () => {
+  test('staffStatusOf: đã nghỉ / chuyển cấp / đã đi làm lại / đang làm / chưa nhận ra', () => {
     for (const s of ['Đã nghỉ việc', 'Đã nghỉ', 'da nghi viec', 'Nghỉ sinh', 'Đang nghỉ sinh', 'Nghỉ thai sản', 'Thai sản', 'Thôi việc', 'Đã thôi việc',
       'Thôi việc từ 01/10/2026', 'Nghỉ hưu', 'Về hưu', 'Chuyển công tác', 'Chuyển trường', 'Đã chuyển', 'Hết hợp đồng', 'Hết HĐ', 'Hết hạn hợp đồng',
       'Chấm dứt hợp đồng', 'Kết thúc hợp đồng', 'Không gia hạn hợp đồng', 'Tạm nghỉ', 'Nghỉ không lương', 'Không còn làm việc', 'Không làm việc',
       'Không đi làm', 'Dừng làm việc từ 1/10/2026', 'Off', 'Chưa đi làm lại', 'Sắp đi làm lại', 'Dự kiến đi làm lại 01/03/2027',
       'Nghỉ sinh, dự kiến đi làm lại 01/03/2027', 'Nghỉ sinh, chưa đi làm lại', 'Chưa hết nghỉ sinh', 'Nghỉ việc, không quay lại làm',
-      'Đang nghỉ sinh (dự kiến nghỉ đến hết 2/2027)'])
+      'Đang nghỉ sinh (dự kiến nghỉ đến hết 2/2027)', 'Chuyển trường khác', 'Chuyển sang trường khác', 'Đã chuyển đơn vị khác', 'Thôi việc – 2026',
+      'Chuyển cấp (nghỉ sinh)'])
       assert.equal(staffStatusOf(s), 'left', s);
     for (const s of ['Đã đi làm lại sau nghỉ sinh', 'Đi làm trở lại sau nghỉ sinh', 'Đã đi làm sau nghỉ sinh', 'Nghỉ sinh xong, đi làm từ 1/9/2026',
       'Hết nghỉ sinh', 'Hết thời gian nghỉ sinh', 'Hết thai sản', 'Hết chế độ thai sản', 'Quay lại làm việc', 'Đã đi làm lại'])
       assert.equal(staffStatusOf(s), 'back', s);
     for (const s of ['Đang làm việc', 'Làm việc', 'đang công tác', 'Chính thức', 'Thử việc', 'Đang dạy', 'Biên chế', 'Hợp đồng', 'Đi công tác', 'Đi làm',
-      'Sắp nghỉ sinh', 'Dự kiến nghỉ việc từ 1/1/2027', 'Đang làm việc (không còn kiêm nhiệm)'])
+      'Sắp nghỉ sinh', 'Dự kiến nghỉ việc từ 1/1/2027', 'Đang làm việc (không còn kiêm nhiệm)', 'Chuyển sang chính thức', 'Chuyển sang biên chế',
+      // giá trị thật trong DS Nhân sự: vẫn làm ở cấp này
+      'Liên cấp', 'Giám sát', 'Chuyển bộ môn', 'Chuyển GVBM từ 16/11', 'Chuyển sang thỉnh giảng', 'Chuyển tổ Toán', 'Chuyển lớp', 'Chuyển sang dạy',
+      'Sắp chuyển cấp', 'Dự kiến chuyển lên THPT từ HK2', 'Chưa chuyển cấp', 'Sắp chuyển công tác'])
       assert.equal(staffStatusOf(s), 'working', s);
-    for (const s of ['', '-', 'x', 'TRUE', 'FALSE', 'Biệt phái', 'TS', 'Đề nghị khen thưởng', 'Hội nghị', 'Chuyển sang chính thức', 'Chuyển sang biên chế',
-      'Hợp đồng đã hết hạn', 'Hợp đồng (hưu trí)'])
+    for (const s of ['', '-', 'x', 'TRUE', 'FALSE', 'Biệt phái', 'TS', 'Đề nghị khen thưởng', 'Hội nghị', 'Hợp đồng đã hết hạn', 'Hợp đồng (hưu trí)',
+      'Chuyển về trường', 'Chuyên viên',
+      // “Chuyển …” nêu cấp học / trường khác mà không rõ là chuyển cấp → chưa nhận ra (vẫn tính, có cảnh báo), không coi là đang làm
+      'Chuyển GVBM THPT', 'Chuyển tổ sang THPT', 'Chuyển sang dạy trường khác', 'Chuyển sang GV trường khác', 'Chuyển sang cấp dưỡng', 'Chuyển lên cấp phó'])
       assert.equal(staffStatusOf(s), '', s);
     assert.equal(isLeaveStatus('Nghỉ sinh'), true);
     assert.equal(isLeaveStatus('Biệt phái'), false);
     assert.equal(isLeaveStatus('Hết thai sản'), false);
+    assert.equal(isLeaveStatus('Chuyển lên cấp THPT'), false, 'chuyển cấp không phải đã nghỉ');
+  });
+  test('classifyStaffStatus: chuyển ĐI cấp khác → moved (kèm cấp đích); chuyển TỚI cấp của Sheet → đang làm', () => {
+    const c = (s, cap) => { const x = classifyStaffStatus(s, cap); return x.st === 'moved' ? `moved→${x.to || '?'}` : x.st; };
+    const cases = [
+      // giá trị thật: Sheet THCS ghi “Chuyển lên cấp THPT”, Sheet THPT ghi “Chuyển cấp THCS”
+      ['Chuyển lên cấp THPT', 'thcs', 'moved→thpt'], ['Chuyển cấp THCS', 'thpt', 'moved→thcs'],
+      ['Chuyển cấp THCS', 'thcs', 'working'], ['Chuyển cấp', 'thcs', 'moved→?'], ['Đã chuyển cấp', 'thpt', 'moved→?'],
+      ['Chuyển sang THPT', 'thcs', 'moved→thpt'], ['Đã chuyển sang THPT từ 01/11/2026', 'thcs', 'moved→thpt'], ['Chuyển xuống Tiểu học', 'thcs', 'moved→tih'],
+      ['Chuyển xuống TH', 'thcs', 'moved→tih'], ['Chuyển sang dạy THPT', 'thcs', 'moved→thpt'], ['Chuyển công tác sang THPT', 'thcs', 'moved→thpt'],
+      ['Điều chuyển sang THCS', 'thpt', 'moved→thcs'], ['Chuyển sang Trung học cơ sở', 'tih', 'moved→thcs'],
+      // cấp 1 / 2 / 3 – nhưng “cấp 1/11/2026” là ngày, không phải cấp
+      ['Chuyển lên cấp 3', 'thcs', 'moved→thpt'], ['Chuyển cấp 2', 'thpt', 'moved→thcs'], ['Chuyển cấp 2', 'thcs', 'working'], ['Chuyển cấp 1/11/2026', 'thcs', 'moved→?'],
+      // nguồn – đích
+      ['Chuyển từ THPT', 'thcs', 'working'], ['Chuyển từ THPT', 'thpt', 'moved→?'], ['Từ THPT chuyển xuống', 'thcs', 'working'],
+      ['Từ THPT chuyển xuống THCS', 'thpt', 'moved→thcs'], ['Chuyển từ THCS sang THPT', 'thcs', 'moved→thpt'], ['Chuyển từ THCS sang THPT', 'thpt', 'working'],
+      ['Chuyển từ cấp 2 lên cấp 3', 'thcs', 'moved→thpt'],
+      // không phải chuyển cấp
+      ['Chuyển GVBM từ 16/11', 'tih', 'working'], ['Chuyển sang thỉnh giảng', 'thcs', 'working'], ['Chuyển bộ môn', 'tih', 'working'],
+      ['Chuyển công tác', 'thcs', 'left'], ['Chuyển trường', 'thcs', 'left'], ['Chuyển', 'thcs', 'left'], ['Sắp chuyển lên THPT', 'thcs', 'working'],
+      ['Chuyển cấp THPT (nghỉ sinh)', 'thcs', 'left'], ['Đã đi làm lại', 'thcs', 'back'],
+      // không rõ cấp của Sheet: chuyển tới cấp nêu tên → moved; chỉ nêu cấp nguồn → đang làm
+      ['Chuyển lên cấp THPT', '', 'moved→thpt'], ['Chuyển từ THPT', '', 'working'],
+      // ghi cả cấp cũ (không có “từ”): cấp đứng sau lên / xuống / sang / về / mũi tên / gạch nối là cấp ĐÍCH
+      ['Chuyển cấp THCS lên THPT', 'thcs', 'moved→thpt'], ['Chuyển cấp THCS lên THPT', 'thpt', 'working'], ['Chuyển THCS sang THPT', 'thcs', 'moved→thpt'],
+      ['Chuyển cấp 2 lên cấp 3', 'thcs', 'moved→thpt'], ['Chuyển cấp THPT sang THCS', 'thpt', 'moved→thcs'], ['Chuyển cấp TH lên THCS', 'tih', 'moved→thcs'],
+      ['Chuyển cấp TH lên THCS', 'thcs', 'working'], ['Chuyển lên THPT từ THCS', 'thcs', 'moved→thpt'],
+      ['Chuyển cấp THCS - THPT', 'thcs', 'moved→thpt'], ['Chuyển cấp THCS → THPT', 'thcs', 'moved→thpt'], ['Chuyển cấp THCS->THPT', 'thpt', 'working'],
+      ['Chuyển cấp THCS→THPT', 'thpt', 'working'], ['Chuyển cấp THCS=>THPT', 'thcs', 'moved→thpt'], ['Chuyển THPT -> THCS', 'thpt', 'moved→thcs'],
+      // hai cấp không rõ chiều / cấp thứ hai ở phần ghi thêm → không kết luận
+      ['Chuyển sang THCS THPT', 'thcs', ''], ['Chuyển sang THCS và THPT', 'thpt', ''], ['Chuyển lên THPT (trước dạy THCS)', 'thcs', ''],
+      ['Chuyển sang THPT kiêm nhiệm THCS', 'thcs', ''],
+      // từ nối trước cấp: khối, bên, làm GV, dạy…
+      ['Chuyển sang khối THPT', 'thcs', 'moved→thpt'], ['Chuyển sang dạy bên THPT', 'thcs', 'moved→thpt'], ['Chuyển lên làm GV THPT', 'thcs', 'moved→thpt'],
+      ['Chuyển về khối Tiểu học', 'thcs', 'moved→tih'], ['Chuyển xuống dạy TH', 'tih', 'working'], ['Chuyển xuống dạy TH', 'thcs', 'moved→tih'],
+      // cấp kèm ngày trong ngoặc / sau dấu phẩy, gạch; ngày đứng trước cấp đích
+      ['Chuyển cấp 2 (16/11)', 'thcs', 'working'], ['Chuyển cấp 2 (16/11)', 'thpt', 'moved→thcs'], ['Chuyển lên cấp 3 (01/11/2026)', 'thpt', 'working'],
+      ['Chuyển cấp 2, 01/11/2026', 'thpt', 'moved→thcs'], ['Chuyển lên cấp 3 - 2026', 'thcs', 'moved→thpt'],
+      ['Chuyển từ 1/11/2026 lên THPT', 'thcs', 'moved→thpt'], ['Chuyển từ 1/11/2026 lên THPT', 'thpt', 'working'], ['Chuyển kỳ 2 lên THPT', 'thcs', 'moved→thpt'],
+      ['Từ 1/11/2026 chuyển lên THPT', 'thcs', 'moved→thpt'], ['Chuyển công tác từ 1/11/2026', 'thcs', 'left'],
+      // cấp viết số La Mã / bằng chữ
+      ['Chuyển lên cấp III', 'thpt', 'working'], ['Chuyển lên cấp ba', 'thcs', 'moved→thpt'], ['Chuyển cấp II', 'thcs', 'working'], ['Chuyển cấp hai', 'thpt', 'moved→thcs'],
+      // ghi thêm sau cấp đích
+      ['Chuyển lên THPT dạy Toán', 'thcs', 'moved→thpt'], ['Chuyển sang THPT (tổ Toán)', 'thcs', 'moved→thpt'], ['Chuyển sang THPT - tổ Toán', 'thcs', 'moved→thpt'],
+      ['Chuyển lên THPT năm học 2026-2027', 'thcs', 'moved→thpt'], ['Chuyển lên THPT từ HK II', 'thcs', 'moved→thpt'], ['Chuyển lên THPT theo QĐ số 12', 'thcs', 'moved→thpt'],
+      // trường khác mang tên cấp học (“THCS Nguyễn Du”) – không phải chuyển cấp trong trường → chưa nhận ra
+      ['Chuyển công tác về THCS Nguyễn Du', 'thcs', ''], ['Chuyển công tác về THCS Nguyễn Du', 'tih', ''], ['Chuyển công tác sang THPT Việt Đức', 'thcs', ''],
+      ['Chuyển về THCS Tân Mai', 'thcs', ''], ['Chuyển sang TH Kim Đồng', 'tih', ''], ['Chuyển về THCS Nam Từ Liêm', 'thcs', ''], ['Chuyển về THCS Tô Hoàng', 'thcs', ''],
+      ['Chuyển công tác (THCS Nguyễn Du)', 'thpt', ''], ['Chuyển công tác về Tiểu học Tân Mai', 'thcs', ''],
+      // “cấp” không phải cấp học; “cấp” không kèm cấp nào mà còn ghi thêm → không kết luận
+      ['Chuyển sang cấp dưỡng', 'thcs', ''], ['Chuyển lên cấp phó', 'thpt', ''], ['Chuyển cấp tổ trưởng', 'thcs', ''], ['Chuyển cấp dạy Toán', 'thcs', ''],
+      ['Chuyển cấp học', 'thcs', 'moved→?'], ['Chuyển cấp 2/3', 'thpt', ''],
+      // cấp đích viết số trơn sau từ chỉ hướng (“cấp 2 lên 3”); từ chỉ hướng mà không có cấp đích → không kết luận
+      ['Chuyển cấp 2 lên 3', 'thcs', 'moved→thpt'], ['Chuyển cấp 2 lên 3', 'thpt', 'working'], ['Chuyển cấp 2 - 3', 'thpt', 'working'],
+      ['Chuyển cấp II lên III', 'thcs', 'moved→thpt'], ['Chuyển cấp hai lên ba', 'thpt', 'working'], ['Chuyển cấp 3 xuống 2', 'thpt', 'moved→thcs'],
+      ['Từ cấp 3 chuyển xuống 2', 'thcs', 'working'], ['Chuyển THPT xuống', 'thcs', ''], ['Chuyển lên THPT 50%', 'thcs', ''], ['Chuyển lên THPT 1 lớp', 'thcs', ''],
+      ['Chuyển lên THPT - THCS', 'thcs', ''],
+      // “khỏi” = rời khỏi (cấp NGUỒN), khác “khối”; mũi tên ngược → không kết luận
+      ['Chuyển khỏi THCS', 'thcs', 'moved→?'], ['Chuyển khỏi THCS', 'thpt', 'working'], ['Đã chuyển khỏi cấp 2', 'thcs', 'moved→?'],
+      ['Chuyen khoi THCS', 'thpt', ''], ['Chuyen sang khoi THPT', 'thcs', 'moved→thpt'], ['Chuyển cấp THPT <- THCS', 'thpt', ''], ['Chuyển cấp THPT ← THCS', 'thcs', ''],
+      // trường / nơi khác ghi sau cấp – cả khi chữ đầu trùng từ nối, từ chỉ hướng hay từ chỉ thời gian (Đền, Ô, Lam, Giảng, Kỳ, Từ, Bến…)
+      ['Chuyển công tác về THCS Đền Lừ', 'thcs', ''], ['Chuyen ve THCS Den Lu', 'thcs', ''], ['Chuyển về THCS Ô Chợ Dừa', 'thcs', ''],
+      ['Chuyen ve THCS O Cho Dua', 'thcs', ''], ['Chuyển về THPT Lam Sơn', 'thpt', ''], ['Chuyen ve THPT Lam Son', 'thcs', ''],
+      ['Chuyển công tác về THCS Giảng Võ', 'thcs', ''], ['Chuyển về THCS Kỳ Anh', 'thcs', ''], ['Chuyển sang THPT Từ Sơn', 'thpt', ''],
+      ['Chuyển sang THPT bên Long Biên', 'thpt', ''], ['Chuyển về THCS ở quê', 'thcs', ''], ['Chuyển công tác về THCS tại Bắc Ninh', 'thcs', ''],
+      ['Chuyển sang dạy THCS ở trường khác', 'thcs', ''], ['Chuyển lên THPT ở trường khác', 'thcs', ''],
+      // thôi việc / tương lai ghi sau việc chuyển → không kết luận (không “đang làm”, không “chuyển cấp”)
+      ['Chuyển từ THCS lên, đã thôi việc', 'thpt', ''], ['Chuyển lên THPT, đã thôi việc', 'thcs', ''], ['Chuyển lên THPT rồi chuyển trường', 'thpt', ''],
+      ['Chuyển lên THPT, về hưu', 'thcs', ''], ['Chuyển lên THPT từ năm học sau', 'thcs', ''], ['Chuyển lên THPT sang năm', 'thcs', ''],
+      ['Chuyển lên THPT dạy, vẫn chủ nhiệm lớp 9', 'thcs', ''],
+      // ghi thêm quen sau cấp đích: T11/2026, đầu năm học, lớp của cấp đích, cùng cấp đích
+      ['Chuyển lên cấp THPT từ T11/2026', 'thcs', 'moved→thpt'], ['Chuyển lên cấp THPT từ đầu năm học', 'thcs', 'moved→thpt'],
+      ['Chuyển lên THPT dạy Toán 10', 'thcs', 'moved→thpt'], ['Chuyển lên THPT dạy Toán 6', 'thcs', ''], ['Chuyển lên THPT dạy Toán THPT', 'thcs', 'moved→thpt'],
+      ['Chuyển lên THPT làm GVCN lớp 10A1', 'thcs', 'moved→thpt'],
+      // “Chuyển công tác <ngày> (<cấp>)”: không đoán là chuyển cấp
+      ['Chuyển công tác 1/11/2026 (THCS)', 'thcs', ''], ['Chuyển công tác 1/11/2026 (THCS)', 'thpt', ''], ['Chuyển công tác (THCS)', 'thcs', ''],
+      // chuyển một phần (số tiết / lớp) – không phải thôi việc
+      ['Chuyển 2 tiết sang THPT', 'thcs', ''], ['Chuyển 2 lớp sang THPT', 'thpt', ''], ['Chuyển 1/2 sang THPT', 'thcs', ''], ['Chuyển 2 lớp cho GV khác', 'thcs', ''],
+      // đổi việc trong cấp: chỉ khi phần sau là môn / tổ / bộ phận / lớp CỦA CẤP NÀY…; nơi khác, lớp của cấp khác → không kết luận
+      ['Chuyển sang dạy Toán 6', 'thcs', 'working'], ['Chuyển sang dạy Toán 6', 'tih', ''], ['Chuyển sang khối 6', 'thcs', 'working'], ['Chuyển sang khối 6', 'thpt', ''],
+      ['Chuyển lên khối 10', 'thcs', ''], ['Chuyển sang lớp 10A1', 'thcs', ''], ['Chuyển xuống khối 5', 'thpt', ''], ['Chuyển GVCN lớp 7A', 'thcs', 'working'],
+      ['Chuyển sang dạy chỗ khác', 'thcs', ''], ['Chuyển sang dạy nơi khác', 'thcs', ''], ['Chuyen sang day truong khac', 'thcs', ''],
+      ['Chuyển sang dạy ở Vinschool', 'thcs', ''], ['Chuyển về làm GV ở quê', 'thcs', ''], ['Chuyển GV sang Ngôi Sao Hà Nội', 'thcs', ''],
+      ['Chuyển sang bộ phận văn phòng', 'thcs', 'working'], ['Chuyển vị trí công tác', 'thcs', 'working'], ['Chuyển hạng', 'thcs', 'working'],
+      ['Chuyển ngạch', 'thcs', 'working'], ['Chuyển sang hợp đồng không xác định thời hạn', 'thcs', 'working'], ['Được chuyển sang biên chế', 'thcs', 'working'],
+      ['Chuyển sang văn phòng', 'thcs', 'working'], ['Chuyển sang dạy online', 'thcs', 'working'],
+      // “Chưa / Không / Sắp chuyển” kèm thôi việc → không kết luận; “Sẽ công tác tại <cấp>” → không kết luận (có thể vẫn làm ở cấp khác)
+      ['Không chuyển cấp, thôi việc', 'thcs', ''], ['Chưa chuyển, hết hợp đồng', 'thcs', ''], ['Sắp chuyển trường, đã thôi việc từ 1/12', 'thcs', ''],
+      ['Không chuyển cấp – về hưu', 'thcs', ''], ['Sắp chuyển trường', 'thcs', 'working'], ['Sẽ công tác tại THPT từ HK2', 'thcs', ''],
+      // đã đi làm lại rồi chuyển cấp
+      ['Đã đi làm lại, chuyển lên THPT', 'thcs', 'moved→thpt'], ['Đã đi làm lại, chuyển lên THPT', 'thpt', 'back'], ['Đã đi làm lại, chuyển bộ môn', 'thcs', 'back'],
+      ['Hết nghỉ sinh, chuyển công tác', 'thcs', ''],
+    ];
+    for (const [s, cap, want] of cases) assert.equal(c(s, cap), want, `${s} (${cap || '-'})`);
+    assert.equal(staffStatusOf('Chuyển lên cấp THPT', 'thcs'), 'moved');
+    // ô rất dài / nhiều “từ” liên tiếp: không lỗi (không tràn ngăn xếp), không đoán
+    for (const v of ['Chuyển ' + 'từ '.repeat(8000), 'chuyển '.repeat(9000) + 'THPT', 'THCS - '.repeat(7000), 'Chuyển lên THPT ' + 'dạy Toán '.repeat(5000)])
+      assert.equal(classifyStaffStatus(v, 'thcs').st, '');
   });
   test('một người nhiều dòng: theo dòng có email; đã đi làm lại > đã nghỉ > đang làm / trống; người trùng tên không mã xét riêng', () => {
     const cols = ['Mã nhân sự', 'Họ và tên Nhân sự', 'Cấp', 'Tổ/Bộ phận', 'Email', 'Ghi chú', 'Tình trạng làm việc'];
@@ -232,13 +346,18 @@ describe('parseStaffTable – DS Nhân sự + cờ vai trò tự động', () =>
       [12, 'Nam', 'Tổ Toán', 'nam@x.vn', '', 'Đang làm việc'], [12, 'Nam', 'Tổ Lý', 'nam@x.vn', '', 'Đã nghỉ việc'], // điền sẵn, sửa một dòng
       [13, 'Oanh', 'Tổ Toán', 'oanh@x.vn', '', 'Nghỉ sinh'], [13, 'Oanh', 'Tổ Lý', 'oanh@x.vn', '', 'Đã đi làm lại'], // đi làm lại thắng
       [14, 'Phúc', 'Tổ Toán', 'phuc@x.vn', 'Nghỉ sinh 2025', 'Đang làm việc'], [14, 'Phúc', 'Tổ Lý', 'phuc@x.vn', '', 'Đã đi làm lại'],
+      [15, 'Quân', 'Tổ Toán', 'quan@x.vn', '', 'Chuyển lên cấp THPT'], [15, 'Quân', 'Tổ Lý', '', '', 'Đang làm việc'], // chuyển cấp: như đã nghỉ
+      [16, 'Sơn', 'Tổ Toán', 'son@x.vn', '', 'Chuyển cấp THPT'], [16, 'Sơn', 'Tổ Lý', 'son@x.vn', '', 'Nghỉ sinh'],    // vừa chuyển vừa nghỉ → đã nghỉ
     ];
     const t = { cols: cols.map(label => ({ label, type: 'string' })), rows: data.map(([ma, n, to, e, note, st]) => ({ c: [ma, n, 'THCS', to, e, note, st].map(v => (v === '' ? null : { v })) })) };
     const p = parseStaffTable(t, { cap: 'thcs' });
     assert.deepEqual(p.rows.map(r => `${r.name}${r.ma}:${r.active ? 1 : 0}`), ['An1:0', 'An1:0', 'Bình2:0', 'Bình2:0', 'Chi3:0', 'Chi3:1', 'Dũng4:0', 'Dũng4:1',
       'Chi5:1', 'Giang:0', 'Giang:1', 'Hà8:0', 'Hà8:0', 'Khoa9:0', 'Khoa9:1', 'Lan10:0', 'Lan10:0', 'Minh11:0', 'Minh11:1', 'Nam12:0', 'Nam12:0',
-      'Oanh13:0', 'Oanh13:1', 'Phúc14:0', 'Phúc14:1']);
-    assert.deepEqual(p.issues.mixed, [{ name: 'Bình', counted: false }, { name: 'Khoa', counted: true }, { name: 'Nam', counted: false }, { name: 'Oanh', counted: true }]);
+      'Oanh13:0', 'Oanh13:1', 'Phúc14:0', 'Phúc14:1', 'Quân15:0', 'Quân15:0', 'Sơn16:0', 'Sơn16:0']);
+    assert.deepEqual(p.rows.filter(r => r.ma === '15' || r.ma === '16').map(r => `${r.name}:${r.out}${r.moveTo ? '→' + r.moveTo : ''}`),
+      ['Quân:moved→thpt', 'Quân:moved→thpt', 'Sơn:left', 'Sơn:left'], 'cả người theo dòng đại diện; cấp đích của người gán cho mọi dòng');
+    assert.deepEqual(p.issues.mixed, [{ name: 'Bình', counted: false }, { name: 'Khoa', counted: true }, { name: 'Nam', counted: false }, { name: 'Oanh', counted: true },
+      { name: 'Quân', counted: false }]);
     assert.deepEqual(p.issues.statusVsNote, [], 'Phúc vẫn được tính nhờ dòng “Đã đi làm lại” → không cảnh báo “không tính”');
   });
   test('nhiều cột “Tình trạng…”: ưu tiên cột làm việc; cột tình trạng khác vẫn xét như Ghi chú', () => {

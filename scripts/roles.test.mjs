@@ -21,8 +21,21 @@ const human = (name, ma, { caps = ['tih'], hid = name, persons = [], emails = []
   caps: new Set(caps), anyLevel: false, rows: to ? [{ cap: caps[0], row: { to } }] : [], persons,
 });
 
-// Bộ phiếu chuẩn cho các kiểm thử quyền.
-function scenario({ tihRows, thcsRows, roles = [], env = {}, thpt = false, tihStaff = TIH_STAFF_ROWS, thcsStaff = THCS_STAFF_ROWS } = {}) {
+// Thêm cột “Tình trạng làm việc” (cuối bảng DS Nhân sự) với giá trị theo họ tên (mảng: lần lượt cho từng dòng cùng họ tên).
+const withStatus = (t, byName = {}) => {
+  t.cols.push({ id: 'ST', label: 'Tình trạng làm việc', type: 'string' });
+  const nth = new Map();
+  t.rows.forEach(r => {
+    const name = r.c[1]?.v, k = nth.get(name) || 0, v = byName[name];
+    nth.set(name, k + 1);
+    const st = Array.isArray(v) ? v[k] : v;
+    r.c.push(st ? { v: st } : null);
+  });
+  return t;
+};
+
+// Bộ phiếu chuẩn cho các kiểm thử quyền. status: { tih|thcs|thpt: { họ tên: tình trạng } }; thptStaff: dòng DS Nhân sự THPT (cần thpt: true).
+function scenario({ tihRows, thcsRows, roles = [], env = {}, thpt = false, tihStaff = TIH_STAFF_ROWS, thcsStaff = THCS_STAFF_ROWS, status = null, thptStaff = null } = {}) {
   const tih = formOf(TIH_FORM_COLS, tihRows ?? [
     // 0: Tổ trưởng Tổ 1 dự Phạm Văn Hai (mã + tên khớp)
     tihRow(0, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
@@ -69,10 +82,13 @@ function scenario({ tihRows, thcsRows, roles = [], env = {}, thpt = false, tihSt
     // 9: “Không rõ” tên GV dạy, mã của một người → KHÔNG ghép (thiếu bằng chứng)
     thcsRow(9, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: '' }),
   ], 'thcs');
+  const tbl = (cap, t) => (status?.[cap] ? withStatus(t, status[cap]) : t);
   const levels = {
-    tih: { cap: 'tih', enabled: true, ...tih, staffRows: parseStaffTable(tihStaffTable(tihStaff), { cap: 'tih' }).rows },
-    thcs: { cap: 'thcs', enabled: true, ...thcs, staffRows: parseStaffTable(thcsStaffTable(thcsStaff), { cap: 'thcs' }).rows },
-    thpt: thpt ? { cap: 'thpt', enabled: true, records: [], crit: tih.crit, staffRows: [] } : { cap: 'thpt', enabled: false, records: [], crit: [], staffRows: [] },
+    tih: { cap: 'tih', enabled: true, ...tih, staffRows: parseStaffTable(tbl('tih', tihStaffTable(tihStaff)), { cap: 'tih' }).rows },
+    thcs: { cap: 'thcs', enabled: true, ...thcs, staffRows: parseStaffTable(tbl('thcs', thcsStaffTable(thcsStaff)), { cap: 'thcs' }).rows },
+    thpt: thpt
+      ? { cap: 'thpt', enabled: true, records: [], crit: tih.crit, staffRows: thptStaff ? parseStaffTable(tbl('thpt', tihStaffTable(thptStaff)), { cap: 'thpt' }).rows : [] }
+      : { cap: 'thpt', enabled: false, records: [], crit: [], staffRows: [] },
   };
   const rolesRows = parseRolesTable(rolesTable(roles)).rows;
   const res = resolveAccess({ levels, rolesRows, env });
@@ -381,6 +397,16 @@ describe('Phạm vi – nội dung và quyền riêng tư', () => {
     // BGH đã nghỉ trùng họ tên với BGH đang công tác → không đưa vào bghOff (dashboard ghép theo họ tên)
     const r4 = levelStaff([{ ma: '1', name: 'Hà', to: TO_BGH, active: true, caps: [] }, { ma: '2', name: 'Hà', to: TO_BGH, active: false, caps: [] }], 'tih');
     assert.deepEqual([r4.bgh.length, r4.bghOff], [1, []]);
+    // chuyển cấp (out 'moved') đếm riêng với đã nghỉ; dòng bản lưu cũ (không có out) → đã nghỉ; BGH chuyển cấp có moved: true
+    const r5 = levelStaff([
+      { ma: '1', name: 'M', to: 'Tổ 1', active: false, out: 'moved', moveTo: 'thcs', caps: [] },
+      { ma: '2', name: 'N', to: 'Tổ 1', active: false, out: 'left', caps: [] },
+      { ma: '3', name: 'O', to: 'Tổ 2', active: false, caps: [] },
+      { ma: '4', name: 'P', role: 'PHT', to: TO_BGH, active: false, out: 'moved', caps: [] },
+      { ma: '5', name: 'Q', role: 'TV BGH', to: TO_BGH, active: false, out: 'left', caps: [] },
+    ], 'tih');
+    assert.deepEqual([r5.off, r5.moved], [{ 'Tổ 1': 1, 'Tổ 2': 1 }, { 'Tổ 1': 1 }]);
+    assert.deepEqual(r5.bghOff, [{ name: 'P', role: 'PHT', moved: true }, { name: 'Q', role: 'TV BGH' }]);
     assert.equal(scopeIdTo('thcs', 'Tổ Ngữ văn'), 'T_thcs_to-ngu-van');
   });
 });
@@ -448,6 +474,84 @@ describe('Tổ thực tế (DS Nhân sự lạc hậu so với biểu mẫu)', (
     const S = scenario({ tihRows: recs, tihStaff });
     assert.deepEqual(S.scope('L_tih').doc.staffOff, { 'Tổ 2': 1 });
     assert.ok(!('staffOff' in S.scope('T_tih_to-1').doc));
+  });
+});
+
+describe('Chuyển cấp (cột “Tình trạng làm việc” ghi “Chuyển lên cấp THPT”…)', () => {
+  // Đỗ Thị Ánh (GV Toán THCS, có phiếu được dự ở THCS) chuyển lên THPT.
+  const ANH_THPT = [100081, 'Đỗ Thị Ánh', 'THPT', 'Tổ Toán THPT', 'Giáo viên Toán', em('gv.anh')];
+  const OTHER_THPT = [300001, 'Trần Văn Ba Mươi', 'THPT', 'Tổ Toán THPT', 'Giáo viên Toán', em('gv.thpt1')];
+  const moved = (st, thptStaff, extra = {}) => scenario({ thpt: !!thptStaff, thptStaff, status: { thcs: { 'Đỗ Thị Ánh': st } }, ...extra });
+  const movedWarn = S => S.res.warnings.filter(w => /ghi chuyển cấp nhưng chưa có tên/.test(w));
+
+  test('có tên ở DS THPT: không tính ở THCS (đếm riêng “chuyển cấp”, đúng tổ), tính ở THPT, vẫn có quyền; phiếu cũ giữ nguyên', () => {
+    const S = moved('Chuyển lên cấp THPT', [ANH_THPT, OTHER_THPT]);
+    const L = S.scope('L_thcs').doc;
+    assert.ok(!L.staff.some(x => x.name === 'Đỗ Thị Ánh'));
+    assert.deepEqual([L.staffOff, L.staffMoved], [{ 'Tổ Toán': 1 }, { 'Tổ Toán': 1 }], 'đã nghỉ (Đinh Đã Nghỉ) và chuyển cấp đếm riêng');
+    assert.deepEqual(S.scope('T_thcs_to-toan').doc.staffMoved, { 'Tổ Toán': 1 });
+    assert.ok(!('staffMoved' in S.scope('T_thcs_to-ngu-van').doc));
+    assert.ok(S.scope('L_thpt').doc.staff.some(x => x.name === 'Đỗ Thị Ánh' && x.group === 'Tổ Toán'));
+    const a = S.acc('gv.anh');
+    assert.ok(a?.roles.person, 'vẫn có quyền (theo dòng DS THPT)');
+    assert.deepEqual(a.roles.person.caps, ['thcs', 'thpt'], 'thấy cả phiếu cũ ở THCS');
+    assert.ok(S.pRecs('gv.anh').some(r => r.cap === 'thcs' && r.rel === 't'));
+    assert.ok(S.recsOf('L_thcs').some(r => r.tn === 'Đỗ Thị Ánh'), 'phiếu cũ vẫn trong thống kê THCS');
+    assert.deepEqual(movedWarn(S), []);
+  });
+  test('chưa có tên ở DS THPT → không tính ở đâu, không còn quyền tự động, có cảnh báo nêu cấp mới', () => {
+    const S = moved('Chuyển lên cấp THPT', [OTHER_THPT]);
+    assert.deepEqual(S.scope('L_thcs').doc.staffMoved, { 'Tổ Toán': 1 });
+    assert.equal(S.acc('gv.anh'), undefined);
+    const w = movedWarn(S);
+    assert.equal(w.length, 1);
+    assert.ok(w[0].startsWith('DS Nhân sự THCS: 1 nhân sự') && w[0].includes('Đỗ Thị Ánh – mã 100081 → THPT'), w[0]);
+  });
+  test('không ghi cấp đích (“Chuyển cấp”): có dòng đang làm ở cấp khác → không cảnh báo; không có → cảnh báo', () => {
+    assert.deepEqual(movedWarn(moved('Đã chuyển cấp', [ANH_THPT, OTHER_THPT])), []);
+    const w = movedWarn(moved('Đã chuyển cấp', [OTHER_THPT]));
+    assert.ok(w.length === 1 && w[0].includes('Đỗ Thị Ánh – mã 100081 → chưa ghi cấp mới'), w.join('\n'));
+  });
+  test('DS của cấp mới chưa đọc được (cấp chưa kết nối) → không kết luận, không cảnh báo', () => {
+    const S = moved('Chuyển lên cấp THPT', null);
+    assert.deepEqual(S.scope('L_thcs').doc.staffMoved, { 'Tổ Toán': 1 });
+    assert.deepEqual(movedWarn(S), []);
+  });
+  test('chuyển TỚI cấp của Sheet (“Chuyển cấp THCS” trong Sheet THCS) → vẫn tính như đang làm', () => {
+    const S = moved('Chuyển cấp THCS', null);
+    assert.ok(S.scope('L_thcs').doc.staff.some(x => x.name === 'Đỗ Thị Ánh'));
+    assert.ok(!('staffMoved' in S.scope('L_thcs').doc));
+    assert.ok(S.acc('gv.anh')?.roles.person);
+  });
+  test('một người nhiều dòng (dòng tổ cũ không email, không ghi / ghi “Đang làm việc”): cảnh báo theo cả người, đúng cấp đích', () => {
+    const OLD_ROW = [100081, 'Đỗ Thị Ánh', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên', ''];
+    for (const oldSt of ['', 'Đang làm việc']) {
+      for (const order of ['email trước', 'dòng cũ trước']) {
+        const thcsStaff = order === 'email trước' ? [...THCS_STAFF_ROWS, OLD_ROW] : [OLD_ROW, ...THCS_STAFF_ROWS];
+        const sts = order === 'email trước' ? ['Chuyển lên cấp THPT', oldSt] : [oldSt, 'Chuyển lên cấp THPT'];
+        const run = thptStaff => scenario({ thcsStaff, thpt: !!thptStaff, thptStaff, status: { thcs: { 'Đỗ Thị Ánh': sts } } });
+        const tag = `${order}, dòng cũ “${oldSt}”`;
+        // THPT chưa kết nối → không kết luận (như người một dòng)
+        const S0 = run(null);
+        assert.ok(!S0.scope('L_thcs').doc.staff.some(x => x.name === 'Đỗ Thị Ánh'), tag);
+        assert.deepEqual(movedWarn(S0), [], tag);
+        // THPT có DS nhưng chưa có tên → một mục, ghi đúng cấp đích
+        const w = movedWarn(run([OTHER_THPT]));
+        assert.equal(w.length, 1, tag);
+        assert.ok(w[0].includes('(Đỗ Thị Ánh – mã 100081 → THPT)'), `${tag}: ${w[0]}`);
+        // có tên ở DS THPT → không cảnh báo, có quyền
+        const S2 = run([ANH_THPT, OTHER_THPT]);
+        assert.deepEqual(movedWarn(S2), [], tag);
+        assert.ok(S2.acc('gv.anh')?.roles.person, tag);
+      }
+    }
+  });
+  test('BGH chuyển cấp: không còn trong danh sách BGH cấp cũ (nhãn “chuyển cấp”), mất quyền BGH / tổ trưởng của cấp cũ', () => {
+    const S = scenario({ status: { thcs: { 'Nguyễn Thị Kiều': 'Chuyển sang THPT' } } });
+    const L = S.scope('L_thcs').doc;
+    assert.ok(!L.bgh.some(b => b.name === 'Nguyễn Thị Kiều'));
+    assert.deepEqual(L.bghOff.map(b => [b.name, b.moved === true, typeof b.k]), [['Nguyễn Thị Kiều', true, 'string']]);
+    assert.equal(S.acc('tv.bgh'), undefined, 'THPT chưa kết nối, không còn dòng đang làm → không còn quyền');
   });
 });
 

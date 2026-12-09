@@ -20,7 +20,7 @@ import { getServiceAccount } from '../server/firebase.js';
 import defaultHandler, { createHandler } from '../api/sync.js';
 import {
   DOMAIN, SHEET_TIH, SHEET_THCS, SHEET_THPT, SHEET_ROLES, FORM_TAB, STAFF_TAB, ROLES_TAB, T0, em, makeSource, BASE_ENV, silentLog,
-  tihDefaultRow, rolesTable, TIH_STAFF_ROWS, tihStaffTable, tihRow, TIH_TEACHERS, TIH_OBSERVERS,
+  tihDefaultRow, rolesTable, TIH_STAFF_ROWS, tihStaffTable, tihRow, TIH_TEACHERS, TIH_OBSERVERS, THCS_STAFF_ROWS, thcsStaffTable,
 } from './fixtures.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -540,6 +540,29 @@ describe('runSync v2 – DS Nhân sự có cột “Tình trạng làm việc”
     const ws = r.warnings || [];
     assert.ok(ws.some(x => /ghi đang làm việc nhưng Ghi chú/.test(x) && x.includes('Lê Đã Nghỉ') && /KHÔNG tính/.test(x)), ws.join('\n'));
     assert.ok(ws.some(x => /nhiều dòng/.test(x) && x.includes('Phạm Văn Hai – không tính')), ws.join('\n'));
+  });
+  test('“Chuyển lên cấp THCS” → không tính ở Tiểu học (đếm riêng), BGH gắn “chuyển cấp”; có tên ở DS THCS → tính ở THCS, có quyền lại', async () => {
+    const { store, src, sync, t } = setup();
+    src.tables[SHEET_TIH][STAFF_TAB] = withStatus({ 'Phạm Văn Hai': 'Chuyển lên cấp THCS', 'Võ Thị Thành': 'Chuyển cấp THCS', 'Lý Văn Sáu': 'Liên cấp' });
+    const r = await sync({ trigger: 'cron' });
+    const L = await store.get(scopePath('L_tih'));
+    assert.ok(!L.staff.some(x => x.name === 'Phạm Văn Hai') && L.staff.some(x => x.name === 'Lý Văn Sáu'));
+    assert.deepEqual([L.staffOff, L.staffMoved], [undefined, { 'Tổ 1': 1 }]);
+    assert.deepEqual(L.bghOff.map(b => `${b.name}:${b.moved ? 'chuyển' : 'nghỉ'}`).sort(), ['Lê Đã Nghỉ:nghỉ', 'Võ Thị Thành:chuyển']);
+    assert.deepEqual((await store.get(scopePath('T_tih_to-1'))).staffMoved, { 'Tổ 1': 1 });
+    assert.ok(!(await accOf(store, 'gv.hai')), 'chưa có tên ở DS THCS → không còn quyền tự động');
+    const ws = r.warnings || [];
+    const w = ws.find(x => /ghi chuyển cấp nhưng chưa có tên/.test(x));
+    assert.ok(w && w.includes('Phạm Văn Hai – mã 100131 → THCS') && w.includes('Võ Thị Thành – mã 100935 → THCS'), ws.join('\n'));
+    assert.ok(!ws.some(x => /chưa nhận ra/.test(x)), 'Chuyển cấp / Liên cấp không bị coi là giá trị lạ');
+    // Thêm Phạm Văn Hai vào DS THCS → lượt kế tiếp: tính ở THCS, có quyền lại, hết cảnh báo cho người đó.
+    src.tables[SHEET_THCS][STAFF_TAB] = thcsStaffTable([...THCS_STAFF_ROWS, [100131, 'Phạm Văn Hai', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('gv.hai')]]);
+    t.now += 15 * 60_000;
+    const r2 = await sync({ trigger: 'webhook' });
+    assert.ok((await store.get(scopePath('L_thcs'))).staff.some(x => x.name === 'Phạm Văn Hai'));
+    assert.ok((await accOf(store, 'gv.hai'))?.roles.person, 'có quyền theo dòng DS THCS');
+    const w2 = (r2.warnings || []).find(x => /ghi chuyển cấp nhưng chưa có tên/.test(x)) || '';
+    assert.ok(!w2.includes('Phạm Văn Hai') && w2.includes('Võ Thị Thành'), w2);
   });
 });
 
