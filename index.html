@@ -849,7 +849,7 @@ html[data-tab="lookup"] #fSubject,html[data-tab="lookup"] #fGrade,html[data-tab=
  *  • Xem trước cục bộ: http://localhost:<cổng>/index.html?local&as=<bí danh> → đọc ./dev-data-v2.json (npm run dry-run),
  *    bỏ qua đăng nhập; <bí danh> là khóa trong dev-data-v2.json.users (admin, bgh_tih, to_thcs, gv_tih…).
  */
-import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, hydrate, lessonKey, hash53, slug } from './lib/shared.js?v=20261209e'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
+import { LEVELS, LOW_SCORE, DOMAINS, CRIT_SHORT, TO_BGH, levelOf, clean, fold, nameKey, hydrate, lessonKey, hash53, slug } from './lib/shared.js?v=20261210a'; // ?v=: đổi khi sửa lib/shared.js để trình duyệt không dùng bản cũ trong bộ nhớ đệm
 
 /* ======================= CẤU HÌNH ======================= */
 // Cấu hình web của Firebase – công khai theo thiết kế (không phải bí mật; quyền truy cập do security rules quyết định).
@@ -1351,11 +1351,15 @@ function staffOf(doc) {
   if (Array.isArray(st)) all = st;
   else if (st && typeof st === 'object') all = [...(Array.isArray(st.teach) ? st.teach : []), ...(Array.isArray(st.bgh) ? st.bgh.map(b => ({ ...b, group: b?.group || 'Ban Giám Hiệu' })) : [])];
   if (Array.isArray(doc?.bgh)) all = all.concat(doc.bgh.map(b => ({ ...b, group: 'Ban Giám Hiệu' })));
-  all = all.filter(x => x && x.name).map(x => ({ name: clean(x.name), group: clean(x.group), role: clean(x.role), k: typeof x.k === 'string' ? x.k : '' }));
+  all = all.filter(x => x && x.name).map(x => ({ name: clean(x.name), group: clean(x.group), role: clean(x.role), k: typeof x.k === 'string' ? x.k : '', ...(x.bgh === 1 ? { bgh: true } : {}) }));
+  // BGH: mỗi người một lần – theo khóa nhân thân (hai người trùng họ tên là hai thành viên), không có khóa → theo họ tên
   const bgh = [], seenB = new Set();
-  for (const x of all) if (x.group === 'Ban Giám Hiệu' && !seenB.has(fold(x.name))) { seenB.add(fold(x.name)); bgh.push(x); }
+  for (const x of all) { const id = x.k ? '#' + x.k : 'n:' + fold(x.name); if (x.group === 'Ban Giám Hiệu' && !seenB.has(id)) { seenB.add(id); bgh.push(x); } }
   const teach = all.filter(x => x.group !== 'Ban Giám Hiệu');
-  return { teach, bgh, ok: teach.length > 0, off: countsOf(doc?.staffOff), moved: countsOf(doc?.staffMoved), bghOff: bghOffOf(doc) };
+  // Phạm vi tổ: họ tên + tổ theo DS của người đi dự ở tổ khác / BGH đã dự tiết của tổ (chỉ để gắn nhãn người đi dự – observerIdentMap).
+  const extra = (Array.isArray(doc?.ident) ? doc.ident : []).filter(x => x && typeof x.k === 'string' && x.k && typeof x.name === 'string' && clean(x.name))
+    .map(x => ({ name: clean(x.name), group: clean(x.group), role: '', k: x.k, ...(x.bgh === 1 ? { bgh: true } : {}) }));
+  return { teach, bgh, ok: teach.length > 0, off: countsOf(doc?.staffOff), moved: countsOf(doc?.staffMoved), bghOff: bghOffOf(doc), ...(extra.length ? { ident: [...teach, ...extra] } : {}) };
 }
 // Nhân sự không còn tính ở cấp này (máy chủ xác định theo cột Tình trạng làm việc, Ghi chú / Thâm niên của DS Nhân sự):
 // staffOff = số GV/nhân viên đã nghỉ việc / nghỉ sinh… theo tổ, staffMoved = số đã chuyển sang cấp khác theo tổ – cả hai không
@@ -1629,7 +1633,7 @@ function viewDataset(v) {
       const L = ready[0];
       const crit = L.critCache(v.cap), all = L.list, mine = all.filter(r => fold(r.tg) === want);
       const st = staffOf(L.doc);
-      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ident: st.teach, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), moved: new Map([...(st.moved || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, obsDays: L.doc?.obsDays, partial: L.partial, gorder: CAP_INFO[v.cap].order,
+      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ident: st.ident || st.teach, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), moved: new Map([...(st.moved || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, obsDays: L.doc?.obsDays, partial: L.partial, gorder: CAP_INFO[v.cap].order,
         covLabel: `Cả ${v.to}`, cmpLabel: v.to, bench: { [v.cap]: { level: benchFrom(all, crit, capLabel(v.cap)), to: benchFrom(mine, crit, v.to) } } };
     }
     const T = ready.find(p => fold(p.doc?.to || '') === want) || (ready.length === 1 ? ready[0] : null);
@@ -1643,15 +1647,14 @@ function viewDataset(v) {
     let records = [], bench = {}, label = clean(acc.name || '');
     if (src[0].startsWith('P_')) {
       const P = ready[0];
-      records = P.list.map(r => { if (!r.rel) r.rel = (nm && fold(r.tn) === nm ? 't' : '') + (r.oe === email || (nm && fold(r.on) === nm) ? 'o' : '') || 't'; return r; });
+      records = P.list.map(r => { if (!r.rel) r.rel = relGuess(r, nm, email) || 't'; return r; });
       bench = readBench(P.doc.benchmarks, v.caps[0] || records[0]?.cap || 'tih', P.critCache, P.doc.tos || {});
       label = label || clean(P.doc.label || '');
     } else {
-      // Dự phòng khi chỉ đọc được dữ liệu cả cấp: ghép theo email người gửi phiếu và họ tên.
+      // Dự phòng khi chỉ đọc được dữ liệu cả cấp: ghép theo họ tên (relGuess).
       for (const p of ready) {
         const crit = p.critCache(p.cap);
-        const mine = p.list.filter(r => (nm && fold(r.tn) === nm) || r.oe === email || (nm && fold(r.on) === nm));
-        mine.forEach(r => { r.rel = (nm && fold(r.tn) === nm ? 't' : '') + (r.oe === email || (nm && fold(r.on) === nm) ? 'o' : ''); });
+        const mine = p.list.filter(r => { r.rel = relGuess(r, nm, email); return !!r.rel; });
         records.push(...mine);
         const tg = mine.find(r => r.rel.includes('t'))?.tg;
         bench[p.cap] = { level: benchFrom(p.list, crit, capLabel(p.cap)), to: tg ? benchFrom(p.list.filter(r => r.tg === tg), crit, tg) : null };
@@ -1667,6 +1670,14 @@ function viewDataset(v) {
   return { state: 'none' };
 }
 
+// Quan hệ của người xem với một phiếu khi không có rel từ máy chủ (chỉ đọc được dữ liệu cả cấp) – gần đúng quy tắc của máy chủ:
+// tiết của tôi = họ tên GV dạy là tôi ('t'); phiếu tôi đi dự = ô người dự ghi họ tên tôi, hoặc để trống / “không rõ” mà tôi gửi
+// phiếu ('o' – phiếu gửi hộ thuộc người được ghi, không thuộc người gửi); không bao giờ vừa dạy vừa dự một tiết; '' = không liên quan.
+function relGuess(r, nm, email) {
+  if (nm && fold(r.tn) === nm) return 't';
+  const on = fold(r.on);
+  return (nm && on === nm) || ((!on || on === 'khong ro') && !!email && r.oe === email) ? 'o' : '';
+}
 function blankCounts() { ['#cntL', '#cntT', '#cntO', '#cntP'].forEach(s => { $(s).textContent = '–'; }); $('#rangeNote').textContent = ''; }
 function hideSections() {
   VIEWS.forEach(t => { const el = $('#v-' + t); el.hidden = true; });
@@ -1773,7 +1784,7 @@ function showState(ds, v) {
   } else if (ds.state === 'noperson') {
     stateCard({ icon: ICON.user, lb, title: 'Chưa có hồ sơ dự giờ cá nhân', sync: true,
       text: 'Hệ thống chưa ghép được phiếu dự giờ nào với tài khoản của thầy/cô.',
-      help: 'Phiếu được ghép theo email gửi phiếu, mã nhân sự và họ tên trong sheet “DS Nhân sự”.' });
+      help: 'Phiếu được ghép theo họ tên, mã nhân sự trong sheet “DS Nhân sự” và email gửi phiếu. Phiếu gửi hộ tính cho người được ghi ở ô người dự, không tính cho người gửi.' });
   } else if (ds.state === 'denied') {
     stateCard({ icon: ICON.lock, lb, title: `${v.label}: không có quyền đọc`,
       text: 'Firestore từ chối đọc phạm vi dữ liệu này. Quyền có thể vừa thay đổi sau lượt đồng bộ gần nhất.',
@@ -1971,7 +1982,7 @@ function applyFilters(list, R, opt = {}) {
     (!R || (r.day >= R.a && r.day <= R.b)) &&
     (!f.group || opt.ignoreGroup || r.tg === f.group) &&
     (!f.obs || (f.obs === 'bgh' ? r.isBGH : !r.isBGH)) &&
-    (opt.ignoreDims || ((!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || r.search.includes(q)))));
+    (opt.ignoreDims || ((!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || searchHit(r, q)))));
 }
 function buildFilterOptions() {
   const cnt = (key) => { const m = new Map(); S.records.forEach(r => m.set(r[key], (m.get(r[key]) || 0) + 1)); return m; };
@@ -2043,10 +2054,11 @@ function agg(list) {
   return { n: list.length, nl: nLes(list), avg: list.length ? s / list.length : null, total: list.length ? st / list.length : null, max: list.length ? sm / list.length : null, lv };
 }
 // Bảng theo tổ (Tổng quan của cấp & Toàn trường): tiết được dự · phiếu · lượt đi dự · GV được dự · điểm TB · phân loại.
-// Tiết / phiếu / điểm: theo tổ của GV DẠY (tg). Lượt đi dự: phiếu GV trong tổ đã nộp khi đi dự giờ, theo tổ người dự (og – như
-// tab “Giáo viên đi dự giờ”), cùng kỳ và bộ lọc. tg/og: máy chủ đã đặt theo tổ trong DS Nhân sự khi phiếu đã ghép được người có
-// tổ/bộ phận trong DS của cấp (còn lại – chưa ghép, gửi hộ cho người chưa ghép, BGH / “Khác” / không có tổ trong DS – giữ tổ ghi
-// trên phiếu; người dự ghi BGH giữ BGH; xem applyStaffTos ở server/scopes.js). Tổ có trong DS Nhân sự (known) chỉ có lượt đi dự – chưa có
+// Tiết / phiếu / điểm: theo tổ của GV DẠY (tg). Lượt đi dự: phiếu GV trong tổ đi dự giờ (người đi dự – phiếu gửi hộ tính cho người
+// được ghi ở ô người dự, không tính cho người gửi), theo tổ người dự (og – như tab “Giáo viên đi dự giờ”), cùng kỳ và bộ lọc. tg/og:
+// máy chủ đã đặt theo tổ trong DS Nhân sự khi đã xác định được người có tổ/bộ phận trong DS của cấp (còn lại – chưa ghép, khách mời,
+// trùng họ tên không mã, BGH / “Khác” / không có tổ trong DS – giữ tổ ghi trên phiếu; người dự ghi BGH giữ BGH; xem applyStaffTos ở
+// server/scopes.js). Tổ có trong DS Nhân sự (known) chỉ có lượt đi dự – chưa có
 // tiết được dự trong kỳ – vẫn có một dòng; phiếu BGH đi dự không thuộc tổ nào.
 function toTable(cur, obsList, known, ord) {
   const tau = groupBy(cur, 'tg'), obs = groupBy(obsList.filter(r => r.og && r.og !== TO_BGH), 'og');
@@ -2056,7 +2068,7 @@ function toTable(cur, obsList, known, ord) {
     return { g, a: agg(l), nT: new Set(l.map(r => r.tk)).size, nObs: obs.get(g)?.length || 0 };
   });
 }
-const TO_HEAD = `<tr><th>Tổ</th><th class="r" title="Số tiết thực tế được dự giờ của giáo viên thuộc tổ – theo tổ của GV dạy trong DS Nhân sự (phiếu chưa ghép được GV trong DS, GV thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu; GV có nhiều tổ trong DS: giữ tổ ghi trên phiếu nếu là một trong các tổ đó). Nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết<br>được dự</th><th class="r" title="Số phiếu đánh giá các tiết đó – một tiết có 2 người dự là 2 phiếu. Điểm TB và phân loại tính trên các phiếu">Phiếu</th><th class="r" title="Số phiếu giáo viên trong tổ đã nộp khi đi dự giờ – theo tổ của người dự trong DS Nhân sự (phiếu gửi hộ: người được ghi ở ô người dự; chưa ghép được người, người dự thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu), như tab “Giáo viên đi dự giờ”. Phiếu ghi người dự thuộc Ban Giám Hiệu được tính riêng (Lượt BGH dự giờ)">Lượt<br>đi dự</th><th class="r" title="Giáo viên đã được dự ít nhất 1 tiết / tổng giáo viên đang công tác của tổ – theo tổ trong DS Nhân sự (người không có tổ/bộ phận trong DS: tổ ghi nhiều nhất trên phiếu của họ); không theo bộ lọc môn, khối, tìm kiếm">GV<br>được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr>`;
+const TO_HEAD = `<tr><th>Tổ</th><th class="r" title="Số tiết thực tế được dự giờ của giáo viên thuộc tổ – theo tổ của GV dạy trong DS Nhân sự (phiếu chưa ghép được GV trong DS, GV thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu; GV có nhiều tổ trong DS: giữ tổ ghi trên phiếu nếu là một trong các tổ đó). Nhiều người cùng dự một tiết vẫn tính 1 tiết">Tiết<br>được dự</th><th class="r" title="Số phiếu đánh giá các tiết đó – một tiết có 2 người dự là 2 phiếu. Điểm TB và phân loại tính trên các phiếu">Phiếu</th><th class="r" title="Số phiếu giáo viên trong tổ đi dự giờ (phiếu gửi hộ tính cho người được ghi ở ô người dự, không tính cho người gửi) – theo tổ của người dự trong DS Nhân sự (chưa xác định được người dự, người dự thuộc Ban Giám Hiệu hoặc không có tổ/bộ phận trong DS của cấp: theo tổ ghi trên phiếu), như tab “Giáo viên đi dự giờ”. Phiếu ghi người dự thuộc Ban Giám Hiệu được tính riêng (Lượt BGH dự giờ)">Lượt<br>đi dự</th><th class="r" title="Giáo viên đã được dự ít nhất 1 tiết / tổng giáo viên đang công tác của tổ – theo tổ trong DS Nhân sự (người không có tổ/bộ phận trong DS: tổ ghi nhiều nhất trên phiếu của họ); không theo bộ lọc môn, khối, tìm kiếm">GV<br>được dự</th><th>Điểm TB</th><th style="min-width:130px">Phân loại</th></tr>`;
 // attrs: thuộc tính bấm của dòng có tiết được dự; dòng chỉ có lượt đi dự dùng obsAttrs (mở tab “Giáo viên đi dự giờ”, lọc theo tổ).
 // Đang lọc môn/khối/người dự/tìm kiếm: tổ có thể có tiết được dự trong kỳ nhưng bị bộ lọc ẩn → nói rõ “theo bộ lọc”.
 function toRowHTML(x, attrs, obsAttrs, cov, color = '') {
@@ -2303,12 +2315,12 @@ function renderOverview(c) {
     ${kpi(ICON.star, 'Điểm trung bình', A.avg != null ? f2(A.avg) + '<small>/5</small>' : '–', A.n ? ((B && B.n && deltaHTML(A.avg, B.avg, { mode: 'abs' })) || (lvB?.avg != null ? `TB toàn cấp ${esc(capLabel(S.vcap))}: <b>${fB(lvB, lvB.avg)}</b>` : '') || (CFG.SHOW_TOTAL ? `≈ ${nf1.format(A.total)}/${Math.round(A.max)} điểm mỗi phiếu` : '')) : '')}
     ${kpi(ICON.award, 'Tỷ lệ giờ dạy Tốt', tốt != null ? nf0.format(Math.round(tốt)) + '<small>%</small>' : '–', A.n ? (tốtP != null ? deltaHTML(tốt, tốtP, { mode: 'pp' }) : `${nf0.format(A.lv.tot)}/${nf0.format(A.n)} phiếu`) : '')}
     ${kpi(ICON.users, 'GV đã được dự giờ', S.staffOk ? `${nf0.format(cov.done)}<small>/${nf0.format(cov.total)}</small>` : nf0.format(new Set(c.cur.map(r => r.tk)).size), S.staffOk ? `Độ phủ <b>${pct(cov.done, cov.total)}</b> · còn ${nf0.format(cov.total - cov.done)} GV chưa dự` : 'Chưa đọc được DS nhân sự')}
-    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số phiếu`, false, 'Số phiếu do thành viên Ban Giám hiệu nộp khi đi dự giờ')}
+    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số phiếu`, false, 'Số phiếu thành viên Ban Giám hiệu đi dự giờ (phiếu gửi hộ tính cho người được ghi ở ô người dự)')}
   </div>
   <div class="grid" style="margin-top:16px">
     <div class="card s8"><div class="card-hd"><div><h2 id="tsTitle"></h2><p id="tsSub"></p></div></div><div class="chart" id="chTs"></div></div>
     <div class="card s4"><div class="card-hd"><div><h2>Phân loại giờ dạy</h2><p>Theo điểm TB/tiêu chí của mỗi phiếu</p></div></div><div id="lvBox"></div></div>
-    <div class="card s7"><div class="card-hd"><div>${S.vkind === 'to' ? '<h2>Theo giáo viên trong tổ</h2><p>Bấm một dòng để xem hồ sơ dự giờ của giáo viên</p>' : '<h2>Theo tổ chuyên môn</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đã nộp khi đi dự giờ · bấm một dòng để lọc theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p>'}</div></div><div id="grpBox"></div></div>
+    <div class="card s7"><div class="card-hd"><div>${S.vkind === 'to' ? '<h2>Theo giáo viên trong tổ</h2><p>Bấm một dòng để xem hồ sơ dự giờ của giáo viên</p>' : '<h2>Theo tổ chuyên môn</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đi dự giờ (gửi hộ: tính cho người được ghi) · bấm một dòng để lọc theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p>'}</div></div><div id="grpBox"></div></div>
     <div class="card s5"><div class="card-hd"><div><h2 id="trTitle">Xu hướng điểm trung bình</h2><p id="trSub"></p></div></div><div class="chart" id="chTr"></div></div>
     <div class="card s6"><div class="card-hd"><div><h2>Giờ dạy cần quan tâm</h2><p>Xếp loại ${[...WATCH_LV].map(k => LVMAP[k].name).join('/')} hoặc có tiêu chí ≤ ${LOW_SCORE} điểm</p></div></div><div id="watchBox"></div></div>
     <div class="card s6"><div class="card-hd"><div><h2>Phiếu mới nhất</h2><p>Cập nhật theo thời gian thực từ biểu mẫu</p></div><div class="act"><button class="btn" data-go="log">Xem tất cả</button></div></div><div id="feedBox"></div></div>
@@ -2380,7 +2392,7 @@ function feedItem(r, flag) {
   return `<div class="fi" data-rec="${esc(r.id)}" role="button" tabindex="0">
     <div class="av" aria-hidden="true">${esc(initials(r.tn))}</div>
     <div style="min-width:0"><div class="t1">${esc(r.tn)}${S.newIds.has(r.id) ? '<span class="newb">MỚI</span>' : ''}</div>
-      <div class="t2">${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · ${esc(fmtD(r.day))}<br>Người dự: ${esc(r.on)}${r.isBGH ? ' (BGH)' : ''}</div>
+      <div class="t2">${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · ${esc(fmtD(r.day))}<br>Người dự: ${esc(obsLabel(r))}${r.isBGH ? ' (BGH)' : ''}</div>
       ${reason ? `<div class="flag">${ICON.alert}${esc(reason)}</div>` : ''}</div>
     <div class="rt">${lvChip(r.level, r.avg)}<span class="ts">${esc(ago(r.ts))}</span></div></div>`;
 }
@@ -2456,16 +2468,22 @@ function renderTeachers(c) {
 
 /* ---------- Giáo viên đi dự giờ: điểm GV chấm khi dự giờ đồng nghiệp ---------- */
 // Người dự ↔ người dạy là CÙNG một người khi máy chủ đã ghép cả hai theo DS Nhân sự (op/tp – khóa nhân thân, hai người trùng
-// họ tên không bị gộp); phiếu chưa ghép được thì theo cấp + tổ + họ tên.
+// họ tên không bị gộp); phiếu chưa ghép được thì theo cấp + tổ + họ tên. op = người đi dự máy chủ đã xác định: người được ghi ở ô
+// người dự (phiếu GỬI HỘ tính cho người được ghi, không tính cho người gửi – như “Của tôi” và danh sách “GV chưa đi dự giờ”); ''
+// khi không xác định được (khách mời, hai người trùng họ tên mà phiếu không ghi mã…) → theo cấp + tổ + họ tên ghi trên phiếu; ô
+// người dự không cho biết ai (trống, “Không rõ”, ghi họ tên GV dạy của chính tiết đó) → một nhóm “Không rõ” của tổ đó.
 const capPre = r => (r.cap ? r.cap + ':' : '');
-const obsKeyOf = r => capPre(r) + (r.op ? '#' + r.op : 'n:' + r.og + '|' + fold(r.on));
+// Theo máy chủ (onx – cùng quy tắc tính người đi dự, kể cả ô ghi họ tên GV dạy của tiết); dữ liệu cũ chưa có onx: trống / “Không rõ”.
+const obsNoName = r => { if (r.onx) return true; const f = fold(r.on); return !f || f === 'khong ro' || f === '?'; };
+const obsNameKey = r => (obsNoName(r) ? '?' : fold(r.on)); // chỉ dùng khi op = ''
+const obsKeyOf = r => capPre(r) + (r.op ? '#' + r.op : 'n:' + r.og + '|' + obsNameKey(r));
 const teachKeysOf = r => [...(r.tp ? [capPre(r) + '#' + r.tp] : []), capPre(r) + 'n:' + r.tg + '|' + fold(r.tn)];
 const signed = v => (v == null || !isFinite(v) ? '–' : Math.abs(v) < 0.005 ? '±0' : (v > 0 ? '+' : '−') + nf2.format(Math.abs(v)));
 // Bộ lọc của tab: như tab Giáo viên dự giờ, nhưng “Tổ” là tổ của NGƯỜI ĐI DỰ (og).
 function obsFiltered(R, opt = {}) {
   const f = S.f, q = fold(f.q);
   return S.records.filter(r => (!R || (r.day >= R.a && r.day <= R.b)) && (!f.group || opt.ignoreGroup || r.og === f.group) &&
-    (!f.obs || (f.obs === 'bgh' ? r.isBGH : !r.isBGH)) && (!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || r.search.includes(q)));
+    (!f.obs || (f.obs === 'bgh' ? r.isBGH : !r.isBGH)) && (!f.subject || r.subject === f.subject) && (!f.grade || r.grade === f.grade) && (!q || searchHit(r, q)));
 }
 // Giá trị xuất hiện nhiều nhất; hòa → giá trị của phiếu mới nhất (ổn định giữa bảng và hồ sơ).
 function topOfLatest(recs, f) {
@@ -2474,24 +2492,52 @@ function topOfLatest(recs, f) {
   return [...m].sort((a, b) => b[1].n - a[1].n || b[1].ts - a[1].ts)[0]?.[0] || '';
 }
 // Tên + tổ + mã của người đi dự theo DANH TÍNH: DS Nhân sự (op = khóa nhân thân) nếu máy chủ đã ghép, không thì giá trị
-// xuất hiện nhiều nhất trên MỌI phiếu của người đó (không theo bộ lọc – một phiếu ghi tổ/tên khác không đổi nhãn của dòng).
+// xuất hiện nhiều nhất trên MỌI phiếu của người đó (không theo bộ lọc – một phiếu ghi tổ/tên khác không đổi nhãn của dòng), bỏ qua ô
+// người dự không cho biết ai (obsNoName) – KHÔNG BAO GIỜ lấy ô đó làm họ tên (ô có thể ghi họ tên GV dạy của tiết); không còn gì →
+// “Không rõ” (người được tính đi dự là tài khoản chỉ có email, không có họ tên trong DS → NO_DS). Phạm vi không có DS của người đi
+// dự (tổ: chỉ DS của tổ; cấp: người ở cấp khác, đã nghỉ / chuyển cấp): máy chủ gửi kèm họ tên (+ tổ) theo DS (ident → S.identStaff)
+// – kể cả khi ô người dự ghi “Không rõ” mà người được tính là người gửi phiếu.
+const NO_DS = 'Tài khoản ngoài DS Nhân sự';
+// Thứ tự như máy chủ (listName, ident của phạm vi tổ): dòng độ phủ trước BGH – người vừa ở BGH vừa có dòng độ phủ ở một tổ mang họ
+// tên + tổ của dòng độ phủ, như mọi giáo viên (kể cả góc nhìn tổ lọc từ dữ liệu cả cấp); bgh – người thuộc danh sách BGH của cấp
+// (phạm vi tổ không có danh sách BGH: thành viên tổ / ident ghi bgh: 1, hoặc ident có tổ Ban Giám Hiệu).
+function identByK(k) {
+  if (!k) return null;
+  const lists = [[S.staff, false], [S.identStaff, false], [S.bghStaff, true], [S.bghOff, true],
+    ...(S.levels || []).flatMap(l => [[l.staff?.teach, false], [l.staff?.bgh, true], [l.staff?.ident, false], [l.staff?.bghOff, true]])];
+  for (const [list, isB] of lists) { const h = (list || []).find(x => x.k === k); if (h) return { name: h.name, group: isB ? TO_BGH : h.group || '', bgh: isB || h.bgh === true || h.group === TO_BGH }; }
+  return null;
+}
 function observerIdentMap() {
   const all = new Map();
   for (const r of S.records) { const k = obsKeyOf(r); if (!all.has(k)) all.set(k, []); all.get(k).push(r); }
-  const lists = [[S.staff, false], [S.bghStaff, true], [S.identStaff, false], ...(S.levels || []).flatMap(l => [[l.staff?.teach, false], [l.staff?.bgh, true]])];
   const out = new Map();
   for (const [k, recs] of all) {
-    const op = recs[0].op;
-    let hit = null, bgh = false;
-    if (op) for (const [list, isB] of lists) { const h = (list || []).find(x => x.k === op); if (h) { hit = h; bgh = isB; break; } }
+    const hit = identByK(recs[0].op);
     out.set(k, {
-      name: hit?.name || topOfLatest(recs, r => r.on) || recs[0].on,
-      group: (hit && (bgh ? TO_BGH : hit.group)) || topOfLatest(recs, r => r.og) || recs[0].og,
+      name: hit?.name || topOfLatest(recs.filter(r => !obsNoName(r)), r => r.on) || (recs[0].op ? NO_DS : 'Không rõ'),
+      group: hit?.group || topOfLatest(recs, r => r.og) || recs[0].og,
       ma: topOfLatest(recs, r => r.om),
     });
   }
   return out;
 }
+// Họ tên người đi dự HIỂN THỊ trên từng phiếu (danh sách tiết, nhật ký, hồ sơ, phiếu): người được tính đi dự – như các bảng
+// (họ tên theo DS / nhãn của nhóm người dự ở observerIdentMap), không theo ô người dự (ô đó có thể trống, “Không rõ”, ghi GV dạy
+// của chính tiết đó hoặc gõ sai). Phạm vi cá nhân không có khóa người dự (op): họ tên theo DS máy chủ gửi kèm (opn – máy chủ chỉ bỏ
+// opn khi ô người dự ghi đúng y họ tên theo DS cấp của phiếu, hoặc người đó không có họ tên trong DS); không có opn: phiếu tôi đã dự
+// mà ô người dự không cho biết người dự → họ tên của tài khoản (S.me – chỉ là cách viết của một cấp, nên không thay ô người dự đã ghi
+// đúng y họ tên theo DS cấp của phiếu); ô không cho biết người dự (onx) → “Không rõ”; còn lại → ô người dự như trên phiếu.
+let OIDC = { sig: [], map: null };
+function observerIdent() {
+  const sig = [S.records, S.staff, S.bghStaff, S.identStaff, S.bghOff, ...(S.levels || []).map(l => l.staff)];
+  if (sig.length !== OIDC.sig.length || sig.some((x, i) => x !== OIDC.sig[i])) OIDC = { sig, map: observerIdentMap() };
+  return OIDC.map;
+}
+const obsLabel = r => r.opn || (S.vkind === 'person' && r.rel.includes('o') && (obsNoName(r) ? S.me?.name : r.on)) ||
+  ((r.op || r.onx) && observerIdent().get(obsKeyOf(r))?.name) || r.on || 'Không rõ';
+// Ô tìm kiếm: nội dung phiếu (hydrate – gồm ô người dự như trên phiếu) và họ tên người đi dự hiển thị (obsLabel).
+const searchHit = (r, q) => r.search.includes(q) || (!!(r.op || r.onx || r.rel) && fold(obsLabel(r)).includes(q));
 function observerStats(list) {
   const own = new Map(); // môn GV đó DẠY (nếu cũng được dự giờ) – hiển thị dưới họ tên như tab Giáo viên dự giờ
   for (const r of S.records) for (const k of teachKeysOf(r)) { if (!own.has(k)) own.set(k, new Set()); if (r.subject) own.get(k).add(r.subject); }
@@ -2542,7 +2588,7 @@ function openObserver(key) {
   const xp = v => Math.max(0, Math.min(100, (v - 3) / 2 * 100));
   const domRows = [1, 2, 3, 4, 5].map(dd => { const mine = domAvg(use, dd), sch = domAvg(pool, dd); return `<div class="dot-row" data-tip="${esc(`<b>${ROMAN[dd]}. ${DOMAINS[dd]}</b><br>GV chấm: ${f2(mine)} · TB ${esc(cmp)}: ${f2(sch)}`)}"><div class="nm">${ROMAN[dd]}. ${DOMAINS[dd]}</div><div class="tr">${[3, 3.5, 4, 4.5, 5].map(x => `<span class="gl" style="left:${xp(x)}%"></span>`).join('')}${sch != null ? `<i class="ring" style="left:${xp(sch)}%"></i>` : ''}${mine != null ? `<i style="left:${xp(mine)}%"></i>` : ''}</div><div class="vv"><b>${f2(mine)}</b></div></div>`; }).join('');
   const id = observerIdentMap().get(key) || { name: t.on, group: t.og, ma: '' };
-  const head = `<div class="k">Hồ sơ đi dự giờ${S.vkind === 'school' ? ' · ' + esc(capLabel(t.cap)) : ''}</div><h3 id="pTitle">${esc(id.name)}</h3><p>${esc(id.group)}${id.ma ? ` · Mã ${esc(id.ma)}` : ''}${S.vkind === 'to' ? ' · chỉ các tiết của tổ đang xem' : ''}</p>${(() => { const lk = pidResolve(t.op ? '#' + t.op : 'n:' + t.og + '|' + fold(t.on)); return S.vkind === 'to' && !peopleScope(null).some(x => x.pid === lk) ? '' : `<button class="btn" type="button" style="margin-top:8px" data-lookup="${esc(lk)}">Xem hồ sơ 2 mặt (đi dự & được dự)</button>`; })()}`;
+  const head = `<div class="k">Hồ sơ đi dự giờ${S.vkind === 'school' ? ' · ' + esc(capLabel(t.cap)) : ''}</div><h3 id="pTitle">${esc(id.name)}</h3><p>${esc(id.group)}${id.ma ? ` · Mã ${esc(id.ma)}` : ''}${S.vkind === 'to' ? ' · chỉ các tiết của tổ đang xem' : ''}</p>${(() => { const lk = t.op ? '#' + t.op : 'n:' + t.og + '|' + obsNameKey(t); return S.vkind === 'to' && !peopleScope(null).some(x => x.pid === lk) ? '' : `<button class="btn" type="button" style="margin-top:8px" data-lookup="${esc(lk)}">Xem hồ sơ 2 mặt (đi dự & được dự)</button>`; })()}`;
   const body = `<div class="p-sec"><div class="facts f4">
       <div class="fact"><div class="l">${inP.length ? (filtered ? 'Phiếu đã chấm (đang lọc)' : 'Phiếu đã chấm trong kỳ') : 'Tổng phiếu đã chấm'}</div><div class="v num">${use.length}<span class="ts"> / ${all.length} tổng</span></div></div>
       <div class="fact"><div class="l">Điểm TB đã chấm</div><div class="v">${lvChip(levelOf(A.avg), A.avg)}</div></div>
@@ -2556,14 +2602,17 @@ function openObserver(key) {
 }
 
 /* ---------- Tra cứu giáo viên: hồ sơ 2 mặt ----------
-   Một “người” trong phạm vi: khóa nhân thân k (DS Nhân sự; máy chủ đã ghép phiếu → tp người dạy / op người đi dự), phiếu chưa
-   ghép được thì theo tổ + họ tên (gộp vào người có k khi tổ + họ tên đó chỉ thuộc về MỘT người trong DS Nhân sự).
-   • Vai người đi dự: số phiếu đã nộp (lượt dự), theo tháng – mức độ tham gia.
+   Một “người” trong phạm vi: khóa nhân thân k (DS Nhân sự; máy chủ đã ghép phiếu → tp người dạy / op người đi dự – người được ghi
+   ở ô người dự, phiếu gửi hộ không tính cho người gửi). Phiếu chưa ghép được GV dạy: theo tổ + họ tên GV dạy (gộp vào người có k
+   khi tổ + họ tên đó chỉ thuộc về MỘT người trong DS Nhân sự). Phiếu máy chủ không xác định được người đi dự (op trống – khách mời,
+   hai người trùng họ tên mà phiếu không ghi mã của ai…): KHÔNG gộp vào ai trong DS, như tab “Giáo viên đi dự giờ” – một dòng riêng
+   theo tổ + họ tên ghi trên phiếu (“Chưa xác định trong DS Nhân sự”).
+   • Vai người đi dự: số phiếu đi dự (lượt dự), theo tháng – mức độ tham gia.
    • Vai người được dự: số tiết (thực tế – nhiều người cùng dự một tiết tính 1 tiết), điểm TB cá nhân và điểm từng tiêu chí –
      chất lượng giảng dạy. Điểm cá nhân CHỈ tính từ các phiếu của tiết GV đó được dự (phiếu GV chấm khi đi dự không tính). */
-let PIDX = { recs: null, staff: null, bgh: null, P: null, alias: null };
+let PIDX = { recs: null, staff: null, bgh: null, ident: null, off: null, P: null, alias: null };
 function peopleIndex() {
-  if (PIDX.recs === S.records && PIDX.staff === S.staff && PIDX.bgh === S.bghStaff) return PIDX;
+  if (PIDX.recs === S.records && PIDX.staff === S.staff && PIDX.bgh === S.bghStaff && PIDX.ident === S.identStaff && PIDX.off === S.bghOff) return PIDX;
   const P = new Map(), alias = new Map();
   const get = id => { let x = P.get(id); if (!x) P.set(id, x = { pid: id, k: id.startsWith('#') ? id.slice(1) : '', name: '', group: '', role: '', staff: false, bgh: false, taught: [], observed: [] }); return x; };
   const staff = [...(S.staff || []).map(x => ({ ...x, isB: x.group === TO_BGH })), ...(S.bghStaff || []).map(x => ({ ...x, group: x.group || TO_BGH, isB: true }))];
@@ -2579,21 +2628,21 @@ function peopleIndex() {
     if (nameCnt.get(nk) === 1) alias.set('n:' + nk, '#' + x.k);
   }
   for (const r of S.records) {
-    const t = r.tp ? '#' + r.tp : 'n:' + r.tg + '|' + fold(r.tn), o = r.op ? '#' + r.op : 'n:' + r.og + '|' + fold(r.on);
+    const t = r.tp ? '#' + r.tp : 'n:' + r.tg + '|' + fold(r.tn), o = r.op ? '#' + r.op : 'n:' + r.og + '|' + obsNameKey(r);
     get(alias.get(t) || t).taught.push(r);
-    get(alias.get(o) || o).observed.push(r);
+    get(o).observed.push(r);
   }
   for (const q of P.values()) {
-    if (!q.name) q.name = topOfLatest(q.taught, r => r.tn) || topOfLatest(q.observed, r => r.on) || 'Không rõ';
+    if (!q.name) q.name = q.pid.endsWith('|?') ? 'Không rõ' : identByK(q.k)?.name || topOfLatest(q.taught, r => r.tn) || topOfLatest(q.observed.filter(r => !obsNoName(r)), r => r.on) || (q.k ? NO_DS : 'Không rõ');
+    if (!q.k && !q.staff && !q.bgh && !q.role) q.role = 'Chưa xác định trong DS Nhân sự';
     if (!q.group) q.group = topOfLatest(q.taught, r => r.tg) || topOfLatest(q.observed, r => r.og) || '';
     q.ma = topOfLatest(q.taught, r => r.tm) || topOfLatest(q.observed, r => r.om);
     q.subjects = [...new Set(q.taught.map(r => r.subject).filter(Boolean))];
     q.sortKey = (() => { const w = fold(q.name).split(' ').filter(Boolean); return (w[w.length - 1] || '') + ' ' + fold(q.name); })();
   }
-  PIDX = { recs: S.records, staff: S.staff, bgh: S.bghStaff, P, alias };
+  PIDX = { recs: S.records, staff: S.staff, bgh: S.bghStaff, ident: S.identStaff, off: S.bghOff, P, alias };
   return PIDX;
 }
-const pidResolve = id => peopleIndex().alias.get(id) || id;
 // Người trong phạm vi: có trong DS Nhân sự / BGH, hoặc có phiếu (đi dự / được dự) trong kỳ R (R = null → mọi lúc).
 // Tổ trưởng: thành viên tổ – có trong DS tổ hoặc có tiết được dự trong tổ.
 function peopleScope(R) {
@@ -2693,9 +2742,9 @@ function renderPeople(v, c) {
   const { k, d } = S.lk.sort;
   const th = (id, lb, cls = '', tip = '') => `<th class="${cls}${k === id ? ' sorted' : ''}" data-lsort="${id}"${tip ? ` title="${esc(tip)}"` : ''}>${lb}<span class="ar">${k === id ? (d > 0 ? '▲' : '▼') : '↕'}</span></th>`;
   v.innerHTML = `${lookupBar()}<div class="card"><div class="card-hd"><div><h2>Tổng hợp theo từng giáo viên</h2><p id="lkSum"></p>
-      <p>Lượt đi dự = số phiếu GV đã nộp khi dự giờ đồng nghiệp (mức độ tham gia). Tiết được dự = số tiết thực tế GV được dự (nhiều người cùng dự một tiết vẫn tính 1 tiết; số nhỏ bên dưới là số phiếu khi khác số tiết). Điểm TB cá nhân tính trên các phiếu của những tiết đó (chất lượng giảng dạy). Bấm một dòng để xem hồ sơ 2 mặt.</p></div>
+      <p>Lượt đi dự = số phiếu GV dự giờ đồng nghiệp (mức độ tham gia; phiếu gửi hộ tính cho người được ghi ở ô người dự, không tính cho người gửi). Tiết được dự = số tiết thực tế GV được dự (nhiều người cùng dự một tiết vẫn tính 1 tiết; số nhỏ bên dưới là số phiếu khi khác số tiết). Điểm TB cá nhân tính trên các phiếu của những tiết đó (chất lượng giảng dạy). Bấm một dòng để xem hồ sơ 2 mặt.</p></div>
     <div class="act"><button class="btn" id="expP">${ICON.dl}Xuất CSV</button></div></div>
-    <div class="tbl-wrap"><table class="lk-tbl"><thead><tr><th>#</th>${th('name', 'Giáo viên', '', 'Sắp xếp theo tên')}${th('group', 'Tổ')}${th('obs', 'Lượt đi dự', 'r', 'Số phiếu đã nộp khi đi dự giờ')}${th('tau', 'Tiết được dự', 'r', 'Số tiết thực tế được dự giờ – nhiều người cùng dự một tiết vẫn tính 1 tiết')}${th('avg', 'Điểm TB cá nhân', 'r', 'Chỉ tính từ các phiếu của tiết được dự')}${th('last', 'Hoạt động gần nhất')}</tr></thead><tbody id="lkBody"></tbody></table></div></div>`;
+    <div class="tbl-wrap"><table class="lk-tbl"><thead><tr><th>#</th>${th('name', 'Giáo viên', '', 'Sắp xếp theo tên')}${th('group', 'Tổ')}${th('obs', 'Lượt đi dự', 'r', 'Số phiếu đi dự giờ (phiếu gửi hộ tính cho người được ghi)')}${th('tau', 'Tiết được dự', 'r', 'Số tiết thực tế được dự giờ – nhiều người cùng dự một tiết vẫn tính 1 tiết')}${th('avg', 'Điểm TB cá nhân', 'r', 'Chỉ tính từ các phiếu của tiết được dự')}${th('last', 'Hoạt động gần nhất')}</tr></thead><tbody id="lkBody"></tbody></table></div></div>`;
   fillPeopleTable(c);
   $('#expP')?.addEventListener('click', () => {
     const rows = peopleRows(c);
@@ -2717,12 +2766,12 @@ function renderPerson(v, q, c) {
   const per = `${PERIOD_LABEL[S.f.period]}<b>${fmtD(R.a)}${+R.a !== +R.b ? ' – ' + fmtD(R.b) : ''}</b>`;
   const lo = 3, xp = val => Math.max(0, Math.min(100, (val - lo) / (5 - lo) * 100));
   const critRows = myC.map((k, j) => ({ ...k, base: allC[j]?.avg })).map(k => `<div class="dot-row" data-tip="${esc(`<b>${k.code}. ${esc(k.full || k.short)}</b><br>Cá nhân: ${f2(k.avg)} · TB ${esc(cmp)}: ${f2(k.base)}`)}"><div class="nm">${k.code}. ${esc(k.short)}</div><div class="tr">${[3, 3.5, 4, 4.5, 5].map(x => `<span class="gl" style="left:${xp(x)}%"></span>`).join('')}${k.base != null ? `<i class="ring" style="left:${xp(k.base)}%"></i>` : ''}${k.avg != null ? `<i style="left:${xp(k.avg)}%"></i>` : ''}</div><div class="vv"><b>${f2(k.avg)}</b>${k.avg != null && k.base != null ? ` <small>${signed(k.avg - k.base)}</small>` : ''}</div></div>`).join('');
-  const recRow = (r, who) => `<tr class="click" data-rec="${esc(r.id)}"><td class="num" style="white-space:nowrap">${fmtD(r.day)}<div class="ts">${WD[r.day.getDay()]}</div></td><td><div class="tn">${esc(who === 'tau' ? r.on : r.tn)}</div><div class="ts">${esc(who === 'tau' ? r.og : r.tg)}</div></td><td>${esc(r.cls)}</td><td>${esc(r.subject)}</td><td style="max-width:320px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.lesson)}</div></td><td class="r">${lvChip(r.level, r.avg)}</td></tr>`;
+  const recRow = (r, who) => `<tr class="click" data-rec="${esc(r.id)}"><td class="num" style="white-space:nowrap">${fmtD(r.day)}<div class="ts">${WD[r.day.getDay()]}</div></td><td><div class="tn">${esc(who === 'tau' ? obsLabel(r) : r.tn)}</div><div class="ts">${esc(who === 'tau' ? r.og : r.tg)}</div></td><td>${esc(r.cls)}</td><td>${esc(r.subject)}</td><td style="max-width:320px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.lesson)}</div></td><td class="r">${lvChip(r.level, r.avg)}</td></tr>`;
   const table = (list, who) => list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Ngày dạy</th><th>${who === 'tau' ? 'Người dự giờ' : 'Giáo viên được dự'}</th><th>Lớp</th><th>Môn</th><th>Tên bài dạy</th><th class="r">Điểm ĐG</th></tr></thead><tbody>${list.map(r => recRow(r, who)).join('')}</tbody></table></div>` : emptyHTML(who === 'tau' ? 'Chưa có tiết nào được dự giờ trong kỳ đang chọn.' : 'Chưa đi dự giờ tiết nào trong kỳ đang chọn.');
   const sub = (val, unit) => (val != null ? `TB ${esc(q.group || 'tổ')}: <b>${nf1.format(val)}</b> ${unit}/GV` : '&nbsp;');
   v.innerHTML = `${lookupBar()}<div class="grid">
     <div class="card s12 lk-hero"><div class="av">${esc(initials(q.name) || '?')}</div><div><h2>${esc(q.name)}</h2><p>${esc(q.group || '–')}${q.ma ? ` · Mã ${esc(q.ma)}` : ''}${q.role ? ` · ${esc(q.role)}` : ''}${q.subjects.length ? ` · ${esc(q.subjects.slice(0, 4).join(', '))}` : ''}</p></div><div class="sp"></div><div class="per">${per}</div></div>
-    <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.obs}</i><div>Vai trò: người đi dự giờ<span>Mức độ tham gia – số phiếu đã nộp</span></div></div>
+    <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.obs}</i><div>Vai trò: người đi dự giờ<span>Mức độ tham gia – số phiếu đi dự</span></div></div>
       <div class="lk-big">${nf0.format(obs.length)}<small>lượt</small></div><div class="lk-sub">${sub(pO, 'lượt')}</div><div class="chart" id="lkObsM"></div></div>
     <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.tau}</i><div>Vai trò: người được dự giờ<span>Chất lượng giảng dạy – số tiết được dự</span></div></div>
       <div class="lk-big">${nf0.format(tauN)}<small>tiết${tau.length !== tauN ? ` · ${nf0.format(tau.length)} phiếu` : ''}</small></div><div class="lk-sub">${sub(pT, 'tiết')}</div><div class="chart" id="lkTauM"></div></div>
@@ -2756,29 +2805,36 @@ function renderCoverage(c) {
   const offTeach = offSum(S.staffOff, inGrp), movedTeach = offSum(S.staffMoved, inGrp);
   const movedBgh = S.bghOff.filter(b => b.moved).length, offBgh = S.bghOff.length - movedBgh;
   const today = sod(new Date()), mon = mondayOf(today);
-  // BGH
+  // BGH – như “Ban Giám hiệu dự giờ” ở góc nhìn trường (memberOf): theo người đi dự máy chủ đã xác định (op – phiếu gửi hộ tính
+  // cho người được ghi ở ô người dự). Thành viên có khóa nhân thân chỉ nhận phiếu máy chủ đã xác định là của họ (phiếu không xác
+  // định được người – vd. hai người trùng họ tên mà phiếu không ghi mã – không tính cho ai, như “Của tôi”); họ tên chỉ dùng cho
+  // thành viên không có khóa (không có dòng DS Nhân sự). Dòng ngoài danh sách mang họ tên theo DS (observerIdentMap); ô người dự
+  // trống / “Không rõ” / ghi họ tên GV dạy mà không xác định được người → dòng “Không rõ”.
+  const oid = observerIdentMap();
   const bghRecs = S.records.filter(r => r.isBGH);
-  const names = new Map();
-  S.bghStaff.forEach(s => names.set(fold(s.name), { name: s.name, role: s.role }));
-  // Người dự thuộc BGH có trong phiếu nhưng không còn trong danh sách: thành viên đã nghỉ / chuyển cấp (bghOff) → gắn nhãn, xếp cuối.
-  const offK = new Map(S.bghOff.filter(b => b.k).map(b => [b.k, b])), offN = new Map(S.bghOff.map(b => [fold(b.name), b]));
+  const sameB = (b, r) => (b.k ? !!r.op && b.k === r.op : fold(b.name) === fold(r.on));
+  const bKeys = new Map(bghRecs.map(r => { const i = S.bghStaff.findIndex(b => sameB(b, r)); return [r, i >= 0 ? 'm' + i : obsKeyOf(r)]; }));
+  // thành viên: họ tên như mọi nơi (identByK – người cũng có dòng độ phủ ở một tổ: theo dòng độ phủ), chức danh theo danh sách BGH
+  const names = new Map(S.bghStaff.map((s, i) => ['m' + i, { name: identByK(s.k)?.name || s.name, role: s.role }]));
   bghRecs.forEach(r => {
-    if (names.has(fold(r.on))) return;
-    // khóa nhân thân của máy chủ là chính; họ tên chỉ dùng khi không có khóa để so (tránh gắn nhầm người trùng tên)
-    const byN = offN.get(fold(r.on));
-    const gone = r.op ? offK.get(r.op) || (byN && !byN.k ? byN : null) : byN;
-    names.set(fold(r.on), gone ? { name: r.on, role: gone.role || 'Ban Giám hiệu', gone: true, moved: gone.moved } : { name: r.on, role: 'Ban Giám hiệu' });
+    const k = bKeys.get(r);
+    if (names.has(k)) return;
+    // Người dự thuộc BGH có trong phiếu nhưng không còn trong danh sách: thành viên đã nghỉ / chuyển cấp (bghOff) → gắn nhãn, xếp cuối.
+    // Người được tính đi dự là GV có trong DS (không thuộc BGH) mà phiếu ghi người dự là Ban Giám Hiệu → tổ của người đó (như các tab
+    // khác), không gắn “Ban Giám hiệu”; người không có trong DS Nhân sự của cấp (cấp khác, đã nghỉ, tài khoản chỉ có email – phạm vi
+    // không biết họ có thuộc BGH hay không) → “Ngoài danh sách BGH”.
+    const gone = S.bghOff.find(b => sameB(b, r)), name = oid.get(obsKeyOf(r))?.name || r.on || 'Không rõ', hit = r.op ? identByK(r.op) : null;
+    names.set(k, gone ? { name: gone.name || name, role: gone.role || 'Ban Giám hiệu', gone: true, moved: gone.moved }
+      : { name, role: !r.op ? 'Chưa xác định trong DS Nhân sự' : hit?.bgh ? 'Ban Giám hiệu' : hit?.group || 'Ngoài danh sách BGH' });
   });
   const inP = c.cur.filter(r => r.isBGH);
   const bghRows = [...names.entries()].map(([k, s]) => {
-    const all = bghRecs.filter(r => fold(r.on) === k), p = inP.filter(r => fold(r.on) === k);
+    const all = bghRecs.filter(r => bKeys.get(r) === k), p = inP.filter(r => bKeys.get(r) === k);
     const last = all.reduce((m, r) => !m || r.ts > m.ts ? r : m, null);
     return { ...s, p: p.length, week: all.filter(r => r.day >= mon && r.day <= today).length, today: all.filter(r => +r.day === +today).length, avg: agg(p).avg, last };
   }).sort((a, b) => !!a.gone - !!b.gone || b.p - a.p || a.name.localeCompare(b.name, 'vi'));
-  // Người đi dự – theo nhân thân như tab “Giáo viên đi dự giờ” (obsKeyOf; họ tên / tổ theo DS – observerIdentMap), nên tên trên dòng
-  // là người được đếm (trước đây: họ tên ghi ở phiếu đầu tiên của nhóm – sai khi một người gửi hộ cho nhiều đồng nghiệp). Giới hạn:
-  // phạm vi tổ (T_) chỉ có DS của tổ – người gửi ở tổ khác không có trong DS nên dòng mang họ tên ghi trên phiếu nhiều nhất.
-  const oid = observerIdentMap();
+  // Người đi dự – như tab “Giáo viên đi dự giờ” (obsKeyOf: người đi dự máy chủ đã xác định – phiếu gửi hộ tính cho người được ghi;
+  // họ tên / tổ theo DS – observerIdentMap), nên tên trên dòng là người được đếm.
   const obs = [...groupBy(c.cur, obsKeyOf)].map(([k, l]) => ({ name: oid.get(k)?.name || l[0].on, group: oid.get(k)?.group || l[0].og, n: l.length, avg: agg(l).avg })).sort((a, b) => b.n - a.n);
   const obsMax = obs.length ? obs[0].n : 1;
   // Lịch thứ × tiết
@@ -2792,15 +2848,15 @@ function renderCoverage(c) {
     <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo tổ</h2><p>Số GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (theo sheet DS Nhân sự)${offTeach || movedTeach ? ` · ${offNote(offTeach, movedTeach)}` : ''}</p></div></div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : `<div class="cov-row" style="border-bottom:1px solid var(--line);padding-bottom:10px"><div class="tn">${esc(S.covLabel)}</div><div class="track"><div class="fill" style="width:${pctN(cov.done, cov.total)}%;background:var(--acc-bar)"></div></div><div class="vv"><b>${pct(cov.done, cov.total)}</b> · ${cov.done}/${cov.total}</div></div>` +
       (cov.groups.length === 1 && cov.groups[0].total === cov.total ? [] : cov.groups).map(g => `<div class="cov-row" data-tip="${esc(`<b>${esc(g.group)}</b><br>Đã dự: ${g.done} GV · Chưa dự: ${g.total - g.done} GV${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group)) ? `<br><span class='tm'>${offTip(S.staffOff.get(g.group), S.staffMoved.get(g.group))}</span>` : ''}`)}"><div>${esc(g.group)}</div><div class="track"><div class="fill" style="width:${pctN(g.done, g.total)}%"></div></div><div class="vv"><b>${pct(g.done, g.total)}</b> · ${g.done}/${g.total}</div></div>`).join('')}</div>
-    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
+    <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số lượt dự (số phiếu) trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
       ${bghRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Thành viên BGH</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r">Điểm TB đã chấm</th><th>Gần nhất</th></tr></thead><tbody>${bghRows.map(b => `<tr${b.gone ? ' class="gone"' : ''}><td><div class="tn">${esc(b.name)}</div><div class="ts">${esc(b.role)}${b.gone ? ` · <b>${b.moved ? 'đã chuyển cấp' : 'đã nghỉ'}</b>` : ''}</div></td><td class="r num score">${b.p}</td><td class="r num">${b.week}</td><td class="r num">${b.today}</td><td class="r num">${f2(b.avg)}</td><td class="num">${b.last ? fmtD(b.last.day) : '<span class="ts">Chưa dự</span>'}</td></tr>`).join('')}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
     <div class="card s7"><div class="card-hd"><div><h2>Giáo viên chưa được dự giờ trong kỳ</h2><p>${S.staffOk ? `${nf0.format(cov.total - cov.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}` : ''}</p></div>${S.staffOk && cov.total - cov.done ? `<div class="act"><button class="btn" id="expMiss">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !cov.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
       cov.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4>${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>
-    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
-      ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu đã nộp) · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`).join('') : emptyHTML()}</div>
+    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (số phiếu; gửi hộ tính cho người được ghi) trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
+      ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu) · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`).join('') : emptyHTML()}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Giáo viên chưa đi dự giờ trong kỳ</h2><p>${og && og.total ? `${nf0.format(og.total - og.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}${S.f.period === 'custom' && !og.a ? ` (đến ${fmtD(c.R.b)})` : ''} · ${nf0.format(og.done)}/${nf0.format(og.total)} GV đã đi dự ít nhất 1 tiết` : ''}</p>
-      <p>Giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu) chưa có phiếu dự giờ nào trong kỳ · dự tiết của mọi tổ trong cấp đều tính, phiếu gửi hộ tính cho người được ghi ở ô người dự (các tab khác tính cho người gửi) · không theo bộ lọc môn, khối, người dự, tìm kiếm</p></div>${og && og.total - og.done ? `<div class="act"><button class="btn" id="expNoObs">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
+      <p>Giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu) chưa có phiếu dự giờ nào trong kỳ · dự tiết của mọi tổ trong cấp đều tính, phiếu gửi hộ tính cho người được ghi ở ô người dự · không theo bộ lọc môn, khối, người dự, tìm kiếm</p></div>${og && og.total - og.done ? `<div class="act"><button class="btn" id="expNoObs">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !og ? emptyHTML('Danh sách sẽ có sau lần đồng bộ dữ liệu tới.') : !og.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : og.total === og.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã đi dự giờ trong kỳ.</div>` :
       `<div class="miss-cols">${og.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4 title="${esc(`${g.group}: ${g.done}/${g.total} GV đã đi dự ít nhất 1 tiết`)}">${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>`}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự (nhiều người cùng dự một tiết tính 1 tiết) theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn</p></div></div>
@@ -2822,12 +2878,12 @@ function renderLog(c) {
   v.innerHTML = `<div class="card"><div class="card-hd"><div><h2>Nhật ký phiếu đánh giá</h2><p>${nf0.format(list.length)} phiếu · mới nhất ở trên · bấm vào phiếu để xem đầy đủ ${S.crit.length} tiêu chí và nhận xét</p></div>
     <div class="act"><div class="mini-seg" id="logMode"><button data-w="0" aria-pressed="${!watchOnly}">Tất cả</button><button data-w="1" aria-pressed="${watchOnly}">Cần quan tâm</button></div><button class="btn" id="expL">${ICON.dl}Xuất CSV</button></div></div>
     ${pg.length ? `<div class="tbl-wrap"><table><thead><tr><th>Gửi lúc</th><th>Ngày dạy</th><th>Giáo viên dạy</th><th>Môn · Lớp · Tiết</th><th>Bài dạy</th><th>Người dự</th>${CFG.SHOW_TOTAL ? '<th class="r">Tổng</th>' : ''}<th class="r">Xếp loại</th></tr></thead><tbody>
-    ${pg.map(r => `<tr class="click" data-rec="${esc(r.id)}"><td class="num" style="white-space:nowrap">${fmtDM(r.ts)} ${fmtT(r.ts)}${S.newIds.has(r.id) ? '<span class="newb">MỚI</span>' : ''}</td><td class="num">${fmtD(r.day)}</td><td><div class="tn">${esc(r.tn)}</div><div class="ts">${esc(r.tg)}</div></td><td>${esc(r.subject)}<div class="ts">Lớp ${esc(r.cls)} · ${esc(r.period)}</div></td><td style="max-width:240px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.lesson)}</div></td><td>${esc(r.on)}<div class="ts">${esc(r.og)}</div></td>${CFG.SHOW_TOTAL ? `<td class="r num score">${nf0.format(r.total)}<span class="ts">/${r.max}</span></td>` : ''}<td class="r">${lvChip(r.level, r.avg)}${r.lowCodes.length ? `<div class="flag" style="justify-content:flex-end;margin-top:3px">${ICON.alert}${r.lowCodes.length} tiêu chí ≤ ${LOW_SCORE}</div>` : ''}</td></tr>`).join('')}
+    ${pg.map(r => `<tr class="click" data-rec="${esc(r.id)}"><td class="num" style="white-space:nowrap">${fmtDM(r.ts)} ${fmtT(r.ts)}${S.newIds.has(r.id) ? '<span class="newb">MỚI</span>' : ''}</td><td class="num">${fmtD(r.day)}</td><td><div class="tn">${esc(r.tn)}</div><div class="ts">${esc(r.tg)}</div></td><td>${esc(r.subject)}<div class="ts">Lớp ${esc(r.cls)} · ${esc(r.period)}</div></td><td style="max-width:240px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.lesson)}</div></td><td>${esc(obsLabel(r))}<div class="ts">${esc(r.og)}</div></td>${CFG.SHOW_TOTAL ? `<td class="r num score">${nf0.format(r.total)}<span class="ts">/${r.max}</span></td>` : ''}<td class="r">${lvChip(r.level, r.avg)}${r.lowCodes.length ? `<div class="flag" style="justify-content:flex-end;margin-top:3px">${ICON.alert}${r.lowCodes.length} tiêu chí ≤ ${LOW_SCORE}</div>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="pager"><span>Trang ${S.logPage + 1}/${pages} · hiển thị ${S.logPage * CFG.LOG_PAGE_SIZE + 1}–${S.logPage * CFG.LOG_PAGE_SIZE + pg.length} / ${nf0.format(list.length)}</span><div class="pg"><button class="btn" data-pg="-1" ${S.logPage === 0 ? 'disabled' : ''}>‹ Trước</button><button class="btn" data-pg="1" ${S.logPage >= pages - 1 ? 'disabled' : ''}>Sau ›</button></div></div>` : emptyHTML()}</div>`;
   $('#expL')?.addEventListener('click', () => downloadCSV(`nhat-ky-du-gio_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`,
     [['Gửi lúc', 'Ngày dạy', 'GV dạy', 'Tổ GV dạy', 'Môn', 'Lớp', 'Tiết', 'Bài dạy', 'Người dự', 'Tổ người dự', ...S.crit.map(k => k.code), ...(CFG.SHOW_TOTAL ? ['Tổng điểm'] : []), 'Điểm TB', 'Xếp loại', 'Ưu điểm', 'Cần khắc phục'],
-    ...list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, r.on, r.og, ...r.scores, ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons])]));
+    ...list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, obsLabel(r), r.og, ...r.scores, ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons])]));
 }
 
 /* ---------- Biểu đồ nhiều cấp ---------- */
@@ -2977,16 +3033,20 @@ function renderSchool(c) {
   // BGH theo cấp
   const bghRows = live.map(l => {
     const all = l.recAll.filter(r => r.isBGH);
-    // Thành viên đã dự: chỉ thành viên ĐANG CÔNG TÁC trong danh sách BGH của cấp (khớp khóa nhân thân hoặc họ tên) – không
-    // tính người đã nghỉ / chuyển cấp hay BGH cấp khác dự giờ ở cấp này, để tử số không vượt mẫu số.
+    // Thành viên đã dự: chỉ thành viên ĐANG CÔNG TÁC trong danh sách BGH của cấp (khớp khóa nhân thân – phiếu máy chủ đã xác định
+    // là của người đó; thành viên không có khóa: họ tên) – không tính người đã nghỉ / chuyển cấp hay BGH cấp khác dự giờ ở cấp này,
+    // để tử số không vượt mẫu số.
     const staffN = l.staff.bgh.length;
-    const memberOf = r => l.staff.bgh.findIndex(b => (b.k && r.op ? b.k === r.op : fold(b.name) === fold(r.on)));
-    const members = staffN ? new Set(l.bgh.map(memberOf).filter(i => i >= 0)).size : new Set(l.bgh.map(r => fold(r.on))).size;
+    const memberOf = r => l.staff.bgh.findIndex(b => (b.k ? !!r.op && b.k === r.op : fold(b.name) === fold(r.on)));
+    // cấp không có danh sách BGH: số người đi dự khác nhau – theo người được tính đi dự (op), phiếu chưa xác định được: theo họ tên
+    // ghi trên phiếu (bỏ ô không cho biết người dự).
+    const members = staffN ? new Set(l.bgh.map(memberOf).filter(i => i >= 0)).size
+      : new Set(l.bgh.map(r => (r.op ? '#' + r.op : obsNoName(r) ? '' : 'n:' + fold(r.on))).filter(Boolean)).size;
     return `<tr class="click" data-goview="L_${l.cap}" data-gotab="coverage"><td><span class="tt">${capDot(l.cap)}<span class="tn">${esc(l.label)}</span></span></td><td class="r num score">${nf0.format(l.bgh.length)}</td><td class="r num">${nf0.format(all.filter(r => r.day >= mon && r.day <= today).length)}</td><td class="r num">${nf0.format(all.filter(r => +r.day === +today).length)}</td><td class="r num">${staffN ? `${members}/${staffN}` : members}</td><td class="r num">${pct(l.bgh.length, l.A.n)}</td><td class="r num">${f2(agg(l.bgh).avg)}</td></tr>`;
   }).join('');
 
   // Tổ chuyên môn của cả ba cấp
-  // Lượt đi dự: phiếu GV trong tổ nộp khi đi dự giờ ở cấp đó (tổ người dự theo DS Nhân sự – og), cùng kỳ và bộ lọc.
+  // Lượt đi dự: phiếu GV trong tổ đi dự giờ ở cấp đó (gửi hộ → người được ghi; tổ người dự theo DS Nhân sự – og), cùng kỳ và bộ lọc.
   const obsAll = obsFiltered(c.R);
   const toRows = live.map(l => {
     const covMap = new Map(l.cov.groups.map(g => [g.group, g]));
@@ -3007,7 +3067,7 @@ function renderSchool(c) {
     <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo cấp</h2><p>GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (sheet DS Nhân sự của từng cấp)${offT.length || movedT.length ? ` · <b>không tính ${[offT.length ? `nhân sự đã nghỉ</b> (${offTxt(offT)})` : '', movedT.length ? `nhân sự đã chuyển cấp</b> (${offTxt(movedT)})` : ''].filter(Boolean).join(' <b>và ')}` : ''}</p></div></div>${covRows}${missTxt ? `<p class="bench-note">GV chưa được dự giờ trong kỳ – ${missTxt}</p>` : ''}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ theo cấp</h2><p>Lượt dự trong kỳ đang lọc · tuần này · hôm nay · bấm một dòng để xem chi tiết${offB.length || movedB.length ? ` · danh sách BGH không gồm thành viên ${[offB.length ? `đã nghỉ (${offTxt(offB)})` : '', movedB.length ? `đã chuyển cấp (${offTxt(movedB)})` : ''].filter(Boolean).join(' và ')}` : ''}</p></div></div>
       ${bghRows ? `<div class="tbl-wrap"><table><thead><tr><th>Cấp</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r" title="Thành viên BGH đang công tác đã dự ít nhất 1 tiết trong kỳ / số thành viên BGH đang công tác (không tính người đã nghỉ / chuyển cấp)">Thành viên đã dự</th><th class="r" title="Tỷ lệ phiếu do BGH thực hiện">Tỷ trọng</th><th class="r">Điểm TB đã chấm</th></tr></thead><tbody>${bghRows}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Tổ chuyên môn của các cấp</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đã nộp khi đi dự giờ · bấm một dòng để mở dashboard của cấp đó, lọc sẵn theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p></div></div>
+    <div class="card s12"><div class="card-hd"><div><h2>Tổ chuyên môn của các cấp</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đi dự giờ (gửi hộ: tính cho người được ghi) · bấm một dòng để mở dashboard của cấp đó, lọc sẵn theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p></div></div>
       ${toRows ? `<div class="tbl-wrap"><table><thead>${TO_HEAD}</thead><tbody>${toRows}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;
 
@@ -3024,7 +3084,7 @@ function renderMe(c) {
   const capTag = r => (multi ? `<span class="gtag">${esc(capLabel(r.cap))}</span> ` : '');
   const hero = `<div class="me-hero"><div class="av" aria-hidden="true">${esc(initials(P.name) || '?')}</div><div><h2>${esc(P.name || 'Hồ sơ của tôi')}</h2><p>${esc([P.caps.map(capLabel).join(' · '), P.email].filter(Boolean).join(' · '))}</p></div></div>`;
   if (!S.records.length) {
-    v.innerHTML = hero + `<div class="card"><div class="empty"><div>${ICON.inbox}<b style="display:block;color:var(--ink-2);font-size:14px;margin-bottom:4px">Chưa có dữ liệu dự giờ của thầy/cô</b>Chưa có tiết dạy nào của thầy/cô được dự giờ và chưa có phiếu dự giờ nào do thầy/cô gửi.<br>Phiếu được ghép theo email gửi phiếu, mã nhân sự và họ tên trong sheet “DS Nhân sự”.</div></div></div>`;
+    v.innerHTML = hero + `<div class="card"><div class="empty"><div>${ICON.inbox}<b style="display:block;color:var(--ink-2);font-size:14px;margin-bottom:4px">Chưa có dữ liệu dự giờ của thầy/cô</b>Chưa có tiết dạy nào của thầy/cô được dự giờ và chưa có phiếu dự giờ nào ghi thầy/cô là người dự.<br>Phiếu được ghép theo họ tên, mã nhân sự trong sheet “DS Nhân sự” và email gửi phiếu; phiếu gửi hộ tính cho người được ghi ở ô người dự, không tính cho người gửi.</div></div></div>`;
     return;
   }
   const tAll = S.records.filter(isT);
@@ -3075,7 +3135,7 @@ function renderMe(c) {
 
   const LES_N = 6, lesAll = t.slice().sort((a, b) => b.day - a.day || b.ts - a.ts);
   const les = (S.meAll ? lesAll : lesAll.slice(0, LES_N)).map(r => `<div class="les" data-rec="${esc(r.id)}" role="button" tabindex="0">
-      <div class="top"><div><div class="ls">${capTag(r)}${esc(r.lesson || 'Không ghi tên bài')}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(r.on)}${r.isBGH ? ' (BGH)' : ''}</div></div>${lvChip(r.level, r.avg)}</div>
+      <div class="top"><div><div class="ls">${capTag(r)}${esc(r.lesson || 'Không ghi tên bài')}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(obsLabel(r))}${r.isBGH ? ' (BGH)' : ''}</div></div>${lvChip(r.level, r.avg)}</div>
       <div class="notes"><div class="note pos"><div class="h">Ưu điểm</div>${trivial(r.pros) ? '<span class="ts">Không ghi nhận</span>' : esc(r.pros)}</div><div class="note neg"><div class="h">Cần khắc phục</div>${trivial(r.cons) ? '<span class="ts">Không có</span>' : esc(r.cons)}</div></div></div>`).join('');
   const obsRows = o.map(r => `<tr class="click" data-rec="${esc(r.id)}"><td class="num" style="white-space:nowrap">${fmtD(r.day)}<div class="ts">gửi ${fmtDM(r.ts)} ${fmtT(r.ts)}</div></td><td><div class="tn">${esc(r.tn)}</div><div class="ts">${capTag(r)}${esc(r.tg)}</div></td><td>${esc(r.subject)}<div class="ts">Lớp ${esc(r.cls)} · ${esc(r.period)}</div></td><td style="max-width:280px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.lesson)}</div></td>${CFG.SHOW_TOTAL ? `<td class="r num score">${nf0.format(r.total)}<span class="ts">/${r.max}</span></td>` : ''}<td class="r">${lvChip(r.level, r.avg)}</td></tr>`).join('');
 
@@ -3097,14 +3157,14 @@ function renderMe(c) {
     <div class="card s6"><div class="card-hd"><div><h2>Cần cải thiện</h2><p>Tiêu chí thấp hơn ${esc(refLb)} nhiều nhất</p></div></div>${noTaught ? emptyHTML('Chưa có tiết được dự giờ để so sánh.') : weak.length ? `<div class="weak-list">${weak.map(k => item(k, false)).join('')}</div>` : `<div class="allgood">${ICON.check}Không có tiêu chí nào thấp hơn mức đối sánh.</div>`}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Các tiết tôi được dự giờ</h2><p>${tpTxt(nLes(t), t.length)} trong kỳ · mỗi phiếu kèm nhận xét đầy đủ của người dự · bấm để xem điểm từng tiêu chí</p></div>${t.length ? `<div class="act"><button class="btn" id="expMeT">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${les ? `<div class="les-list">${les}</div>${lesAll.length > LES_N ? `<div class="more"><button class="btn" type="button" id="meMore">${S.meAll ? 'Thu gọn' : `Xem tất cả ${nf0.format(lesAll.length)} phiếu`}</button></div>` : ''}` : emptyHTML('Chưa có tiết nào của thầy/cô được dự giờ trong kỳ này.')}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Phiếu tôi đã dự</h2><p>${nf0.format(o.length)} phiếu trong kỳ · các tiết thầy/cô đi dự và đã gửi phiếu đánh giá</p></div>${o.length ? `<div class="act"><button class="btn" id="expMeO">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
-      ${obsRows ? `<div class="tbl-wrap"><table><thead><tr><th>Ngày dạy</th><th>Giáo viên được dự</th><th>Môn · Lớp · Tiết</th><th>Bài dạy</th>${CFG.SHOW_TOTAL ? '<th class="r">Tổng</th>' : ''}<th class="r">Xếp loại</th></tr></thead><tbody>${obsRows}</tbody></table></div>` : emptyHTML('Thầy/cô chưa gửi phiếu dự giờ nào trong kỳ này.')}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Phiếu tôi đã dự</h2><p>${nf0.format(o.length)} phiếu trong kỳ · các tiết thầy/cô đi dự (phiếu ghi thầy/cô ở ô người dự, kể cả phiếu người khác gửi hộ)</p></div>${o.length ? `<div class="act"><button class="btn" id="expMeO">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
+      ${obsRows ? `<div class="tbl-wrap"><table><thead><tr><th>Ngày dạy</th><th>Giáo viên được dự</th><th>Môn · Lớp · Tiết</th><th>Bài dạy</th>${CFG.SHOW_TOTAL ? '<th class="r">Tổng</th>' : ''}<th class="r">Xếp loại</th></tr></thead><tbody>${obsRows}</tbody></table></div>` : emptyHTML('Chưa có phiếu dự giờ nào ghi thầy/cô là người dự trong kỳ này. Phiếu thầy/cô gửi hộ đồng nghiệp được tính cho người được ghi ở ô người dự.')}</div>
   </div>`;
 
-  lineChart($('#chMe'), t.map(r => ({ label: fmtDM(r.day), v: r.avg, tip: `<b>${esc(fmtD(r.day))} · ${esc(r.subject)} · Lớp ${esc(r.cls)}</b><br>${esc(r.lesson)}<br>TB ${f2(r.avg)} · ${LVMAP[r.level].name}<br><span class="tm">Người dự: ${esc(r.on)}</span>` })),
+  lineChart($('#chMe'), t.map(r => ({ label: fmtDM(r.day), v: r.avg, tip: `<b>${esc(fmtD(r.day))} · ${esc(r.subject)} · Lớp ${esc(r.cls)}</b><br>${esc(r.lesson)}<br>TB ${f2(r.avg)} · ${LVMAP[r.level].name}<br><span class="tm">Người dự: ${esc(obsLabel(r))}</span>` })),
     { aria: 'Điểm các tiết được dự giờ', refs: bT?.avg != null ? [{ v: bT.avg, label: `TB ${tName}`, fmt: v => fB(bT, v) }] : [] });
   v.querySelectorAll('[data-mecap]').forEach(b => b.addEventListener('click', () => { S.meCap = b.dataset.mecap; renderAll(); }));
-  const csvRows = list => list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), capLabel(r.cap), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, r.on, r.og, ...r.scores, ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons]);
+  const csvRows = list => list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), capLabel(r.cap), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, obsLabel(r), r.og, ...r.scores, ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons]);
   const hdr = [['Gửi lúc', 'Ngày dạy', 'Cấp', 'GV dạy', 'Tổ GV dạy', 'Môn', 'Lớp', 'Tiết', 'Bài dạy', 'Người dự', 'Tổ người dự', ...crit.map(k => k.code), ...(CFG.SHOW_TOTAL ? ['Tổng điểm'] : []), 'Điểm TB', 'Xếp loại', 'Ưu điểm', 'Cần khắc phục']];
   $('#meMore')?.addEventListener('click', () => { S.meAll = !S.meAll; renderAll(); });
   $('#expMeT')?.addEventListener('click', () => downloadCSV(`tiet-duoc-du-gio_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [...hdr, ...csvRows(t.slice().sort((a, b) => b.ts - a.ts))]));
@@ -3146,7 +3206,7 @@ function openRecord(id) {
     <div class="p-sec"><h4>Thông tin tiết dạy</h4><dl class="meta">
       ${multi ? `<dt>Cấp học</dt><dd><span class="tt">${capDot(r.cap)}${esc(capLabel(r.cap))}</span></dd>` : ''}
       <dt>Bài dạy</dt><dd>${esc(r.lesson)}</dd>
-      <dt>Người dự giờ</dt><dd>${esc(r.on)} <span class="ts">· ${esc(r.og)}</span></dd>
+      <dt>Người dự giờ</dt><dd>${esc(obsLabel(r))} <span class="ts">· ${esc(r.og)}</span>${clean(r.on) && nameKey(r.on) !== nameKey(obsLabel(r)) ? `<div class="ts">Ô người dự trên phiếu ghi: ${esc(r.on)}</div>` : ''}</dd>
       <dt>Ngày dạy</dt><dd>${WD[r.day.getDay()]}, ${fmtD(r.day)}</dd>
       <dt>Gửi phiếu lúc</dt><dd>${fmtD(r.ts)} ${r.ts.toLocaleTimeString('vi-VN')}</dd></dl></div>
     <div class="p-sec"><h4>Nhận xét</h4><div style="display:grid;gap:10px">
@@ -3171,7 +3231,7 @@ function openTeacher(key) {
   const diffs = myCs.map((k, j) => ({ ...k, diff: k.avg - schoolCs[j].avg })).filter(k => k.avg != null && schoolCs[k.j].avg != null).sort((a, b) => a.diff - b.diff);
   const lo = 3, hi = 5, xp = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
   const domRows = [1, 2, 3, 4, 5].map(d => { const mine = domAvg(use, d), sch = domAvg(base.length ? base : all, d); return `<div class="dot-row" data-tip="${esc(`<b>${ROMAN[d]}. ${DOMAINS[d]}</b><br>GV: ${f2(mine)} · TB ${esc(cmp)}: ${f2(sch)}`)}"><div class="nm">${ROMAN[d]}. ${DOMAINS[d]}</div><div class="tr">${[3, 3.5, 4, 4.5, 5].map(x => `<span class="gl" style="left:${xp(x)}%"></span>`).join('')}${sch != null ? `<i class="ring" style="left:${xp(sch)}%"></i>` : ''}${mine != null ? `<i style="left:${xp(mine)}%"></i>` : ''}</div><div class="vv"><b>${f2(mine)}</b></div></div>`; }).join('');
-  const head = `<div class="k">Hồ sơ dự giờ giáo viên${S.vkind === 'school' ? ' · ' + esc(capLabel(t.cap)) : ''}</div><h3 id="pTitle">${esc(teacherName(all))}</h3><p>${esc(t.tg)}${topMa(all) ? ` · Mã ${esc(topMa(all))}` : ''} · ${esc([...new Set(all.map(r => r.subject))].join(', '))}</p>${S.vkind === 'school' ? '' : `<button class="btn" type="button" style="margin-top:8px" data-lookup="${esc(t.tp ? '#' + t.tp : 'n:' + t.tg + '|' + fold(t.tn))}">Xem hồ sơ 2 mặt (đi dự & được dự)</button>`}`;
+  const head = `<div class="k">Hồ sơ dự giờ giáo viên${S.vkind === 'school' ? ' · ' + esc(capLabel(t.cap)) : ''}</div><h3 id="pTitle">${esc(teacherName(all))}</h3><p>${esc(t.tg)}${topMa(all) ? ` · Mã ${esc(topMa(all))}` : ''} · ${esc([...new Set(all.map(r => r.subject))].join(', '))}</p>${S.vkind === 'school' ? '' : `<button class="btn" type="button" style="margin-top:8px" data-lookup="${esc(t.tp ? '#' + t.tp : (k0 => peopleIndex().alias.get(k0) || k0)('n:' + t.tg + '|' + fold(t.tn)))}">Xem hồ sơ 2 mặt (đi dự & được dự)</button>`}`;
   const body = `<div class="p-sec"><div class="facts f4">
       <div class="fact"><div class="l">${inP.length ? 'Tiết được dự trong kỳ' : 'Tổng số tiết được dự'}</div><div class="v num">${nLes(use)}<span class="ts"> / ${nLes(all)} tổng</span></div><div class="ts">${nf0.format(use.length)} phiếu đánh giá</div></div>
       <div class="fact"><div class="l">Điểm TB</div><div class="v num">${f2(A.avg)}</div></div>
@@ -3183,7 +3243,7 @@ function openTeacher(key) {
       ${diffs.filter(k => k.diff > 0.005).slice(-3).reverse().map(k => `<div class="weak-item"><div class="rk up">▲</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">GV ${f2(k.avg)} · TB ${esc(cmp)} ${f2(k.avg - k.diff)}</div></div><div class="score" style="color:var(--up)">+${nf2.format(k.diff)}</div></div>`).join('')}
       ${diffs.slice(0, 3).filter(k => k.diff < -0.005).map(k => `<div class="weak-item"><div class="rk">▼</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">GV ${f2(k.avg)} · TB ${esc(cmp)} ${f2(k.avg - k.diff)}</div></div><div class="score" style="color:var(--down)">−${nf2.format(Math.abs(k.diff))}</div></div>`).join('')}
     </div></div>
-    <div class="p-sec"><h4>Các tiết đã được dự (${tpTxt(nLes(all), all.length)})</h4><div class="tl">${all.slice().sort((a, b) => b.ts - a.ts).map(r => `<div class="tl-item" data-rec="${esc(r.id)}"><div class="top"><div><div class="ls">${esc(r.lesson)}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(r.on)}</div></div>${lvChip(r.level, r.avg)}</div>${!trivial(r.cons) ? `<div class="cm"><b>Cần khắc phục:</b> ${esc(r.cons)}</div>` : ''}</div>`).join('')}</div></div>`;
+    <div class="p-sec"><h4>Các tiết đã được dự (${tpTxt(nLes(all), all.length)})</h4><div class="tl">${all.slice().sort((a, b) => b.ts - a.ts).map(r => `<div class="tl-item" data-rec="${esc(r.id)}"><div class="top"><div><div class="ls">${esc(r.lesson)}</div><div class="mt">${WD[r.day.getDay()]}, ${fmtD(r.day)} · ${esc(r.subject)} · Lớp ${esc(r.cls)} · ${esc(r.period)} · Người dự: ${esc(obsLabel(r))}</div></div>${lvChip(r.level, r.avg)}</div>${!trivial(r.cons) ? `<div class="cm"><b>Cần khắc phục:</b> ${esc(r.cons)}</div>` : ''}</div>`).join('')}</div></div>`;
   openPanel(head, body);
 }
 
@@ -3195,7 +3255,7 @@ document.addEventListener('click', e => {
   const tch = t.closest('[data-teacher]'); if (tch) { openTeacher(tch.dataset.teacher); return; }
   const obr = t.closest('[data-observer]'); if (obr) { openObserver(obr.dataset.observer); return; }
   const lkb = t.closest('[data-lookup]'); if (lkb) {
-    closePanel(); S.lk.pid = pidResolve(lkb.dataset.lookup); S.lk.q = '';
+    closePanel(); S.lk.pid = lkb.dataset.lookup; S.lk.q = '';
     const who = peopleIndex().P.get(S.lk.pid); if (S.f.group && who && who.group !== S.f.group) { S.f.group = ''; $('#fGroup').value = ''; }
     if (S.tab === 'lookup') renderAll(); else switchTab('lookup'); return;
   }

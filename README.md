@@ -96,26 +96,85 @@ THCS & THPT Ngôi Sao Hoàng Mai.
   - **Phiếu** (mức độ tham gia) = mỗi người dự nộp một phiếu (một tiết có 2 người dự là 2 phiếu). **Điểm TB, xếp loại,
     tỷ lệ giờ dạy Tốt** tính trên các phiếu vì mỗi người dự chấm riêng; “Lượt BGH dự giờ”, “Lượt đi dự” cũng là số phiếu.
   - Bảng theo tổ (Tổng quan của cấp và “Tổ chuyên môn của các cấp” ở Toàn trường) có các cột **Tiết được dự · Phiếu ·
-    Lượt đi dự · GV được dự**. **Lượt đi dự** của một tổ = số phiếu giáo viên trong tổ đã nộp khi đi dự giờ, theo tổ
-    của người dự (theo DS Nhân sự – xem dưới), cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
+    Lượt đi dự · GV được dự**. **Lượt đi dự** của một tổ = số phiếu có tổ người dự là tổ đó: tổ của **người đi dự** (xem dưới)
+    theo DS Nhân sự; phiếu chưa xác định được người đi dự (khách mời, trùng họ tên mà không ghi mã, họ tên không khớp
+    ai) tính theo tổ ghi trên phiếu – cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
     (chưa có tiết được dự trong kỳ) vẫn có một dòng – bấm vào sẽ mở thẻ “Giáo viên đi dự giờ” của tổ. Phiếu do BGH dự
     không thuộc tổ nào (tính riêng ở “Lượt BGH dự giờ”).
+- **Người đi dự của phiếu – một quy tắc cho mọi nơi**: tab “Giáo viên đi dự giờ”, “Tra cứu giáo viên”, thẻ “Người đi dự
+  giờ nhiều nhất”, “Ban Giám hiệu dự giờ”, cột “Lượt đi dự”, “Của tôi” (“Phiếu tôi đã dự”) và “Giáo viên chưa đi dự giờ
+  trong kỳ”. Người đi dự = **người được ghi ở ô người dự**, chỉ xét chính phiếu: email người gửi (nếu có trong DS), ô người
+  dự, ô mã người dự và GV dạy – **cùng các ô thì cùng kết quả, dù ai gửi**, trừ khi chính các ô đó trỏ về người gửi (ô
+  trống, họ tên / mã của người gửi). Họ tên so khớp như khi ghép phiếu – **giữ dấu** (Thu ≠ Thư, Thúy ≠ Thùy); họ tên
+  không khớp đúng từng dấu với ai (gõ không dấu, sai dấu thanh) chỉ nhận khi bỏ dấu nó ứng với **đúng một** cách viết
+  trong DS (DS có cả “Thúy” và “Thùy” → “Thuy” không khớp ai):
+  - phiếu **gửi hộ** tính cho người được ghi, **không** tính cho người gửi (kể cả khi ô mã ghi mã của người gửi hoặc để
+    trống): phiếu nằm trong “Của tôi” của người được ghi, không nằm trong “Của tôi” của người gửi;
+  - ô người dự để trống / “Không rõ” → người gửi (ô mã ghi mã của **người khác** → không tính cho ai; mã dùng chung mà
+    người gửi là một trong những người có mã đó vẫn là mã của người gửi); ô ghi họ tên của chính người gửi → người gửi, kể
+    cả khi họ tên gõ sai mà **gần giống** (sai không quá 2 ký tự khi bỏ dấu, cùng họ và tên gọi, hoặc chỉ ghi phần cuối họ
+    tên – “Lan”, “Thị Lan”) kèm mã của người gửi – trừ khi họ tên gõ đó cũng gần giống và **gần họ tên một người khác**
+    trong DS hơn (so với phần họ tên tương ứng – cả họ tên, phần cuối, họ và tên gọi: ít ký tự khác hơn khi bỏ dấu; bằng
+    nhau thì so cả dấu – vd. cô Hà gửi hộ cô Hải, ghi “Ngyễn Thị Hải” kèm mã của cô Hà, hay cô Lan gửi hộ cô Lân, ghi
+    “Trầnn Thị Lân”, “Thị Lân” hay “Lân” kèm mã của cô Lan → không tính cho ai; cô Lan ghi “Lan” kèm mã của mình vẫn là
+    cô Lan, dù DS có người khác tên gọi “Lan”; gõ hoàn toàn **không dấu**: viết đúng y phần họ tên không dấu của một người
+    là người đó (“Lan” là cô Lan, không phải cô Lân), còn lại không so dấu – “Huong” kèm mã của cô Nguyễn Thị Hường vẫn là
+    cô ấy dù DS có cô Lê Thị Hương);
+  - hai người **trùng họ tên** (kể cả hai người ở hai cấp – vd. GV THCS trùng họ tên với một GV Tiểu học, dự tiết Tiểu học):
+    phiếu ghi mã của một người → người đó, dù ai gửi (kể cả người trùng họ tên kia; kể cả khi một trong hai người là GV dạy
+    của tiết – ở cấp nào cũng vậy –, hoặc ô GV dạy cũng ghi họ tên đó mà không ghi mã GV dạy – chưa biết cô nào dạy – và ô
+    người dự ghi họ tên đó, kể cả ghi tắt / gõ sai: tiết của “Ninh Thị Lan Anh”, ô người dự “Lan Anh” kèm mã của một trong
+    hai cô → cô có mã); không ghi mã → người gửi nếu người gửi là một trong hai người đó (coi như ghi chính mình), không
+    thì danh sách “Giáo viên chưa đi dự giờ” tính cho **cả hai**, còn các bảng và “Của tôi” không gán cho ai (dòng mang họ tên ghi trên phiếu – không đưa điểm, nhận xét cho người có thể không dự);
+  - họ tên **gõ sai / ghi tắt** (không khớp ai trong DS) nhưng ô mã ghi mã của một người có cùng **tên gọi** (từ cuối của
+    họ tên; mã dùng chung → chỉ một trong những người có mã đó có cùng tên gọi) **và** họ tên gõ gần giống họ tên người đó
+    (như trên – không ai khác trong DS gần hơn) → người đó, dù ai gửi phiếu; họ tên không giống (vd. gõ sai họ
+    tên của một đồng nghiệp, hoặc ghi một khách mời cùng tên gọi, kèm mã của chính người gửi) → không tính cho ai; gõ không
+    dấu mà khớp **nhiều** cách viết trong DS → người có mã ở ô mã trong số đó, người gửi nếu là một trong số đó, còn lại
+    không tính cho ai;
+  - họ tên chỉ có trong DS **cấp khác** (vd. GV THCS dự tiết Tiểu học, được gửi hộ) → tính cho người đó khi ô mã là mã
+    của họ, không thì không tính cho ai;
+  - không bao giờ tính cho **giáo viên dạy của chính tiết đó**: ô người dự điền nhầm họ tên GV dạy (kể cả gõ sai kèm mã
+    GV dạy, kể cả khi ô GV dạy viết khác, kể cả GV dạy chỉ có trong DS cấp khác mà ghép được nhờ mã GV dạy), hoặc một họ
+    tên chép sang cả hai ô (kể cả chép không dấu / sai dấu thanh mà bỏ dấu chỉ ứng với người mang họ tên ở ô GV dạy, kể cả
+    khi GV dạy chưa ghép được – vd. chỉ có trong DS cấp khác: tiết của “Đỗ Thị Ánh”, ô người dự ghi “Do Thi Anh”) → người
+    gửi; không xác định được người gửi
+    → người có mã ở ô mã người dự; không có → không tính cho ai (chỉ khi họ tên đúng là của GV dạy, giữ dấu – GV dạy
+    “Thư”, ô người dự ghi “Thu” → tính cho Thu; gõ không dấu / sai dấu thanh mà bỏ dấu khớp cả GV dạy lẫn người khác trong
+    DS – “Nguyen Thi Thu” khi DS có cả Thu và GV dạy Thư – thì theo quy tắc nhiều cách viết ở trên, trừ khi ô mã là mã GV
+    dạy). GV tự gửi phiếu tiết mình dạy mà ô người dự trống / ghi chính mình → không tính cho ai, kể cả khi ô mã ghi mã
+    của người khác;
+  - tài khoản **không có trong DS Nhân sự** (vd. giáo viên thỉnh giảng được cấp quyền `Giáo viên` ở trang “Phân quyền”):
+    hệ thống không biết họ tên của họ, nên phiếu họ gửi mà ô người dự ghi **đúng** họ tên (đủ dấu) một người trong DS,
+    hoặc gõ không dấu mà khớp người trong DS → tính cho người đó (gửi hộ); ghi họ tên có dấu không khớp đúng ai trong DS
+    (kể cả khi chỉ khác dấu thanh với một người trong DS – “Thủy” khi DS chỉ có “Thúy”), để trống / “Không rõ” → tính cho
+    họ (trừ khi ô mã ghi mã của người khác);
+  - khách mời, họ tên không khớp ai trong DS → không tính cho ai trong DS (bảng hiển thị theo họ tên ghi trên phiếu; ô
+    người dự trống / “Không rõ” / ghi họ tên GV dạy mà không tính được cho ai → một dòng “Không rõ” của tổ đó).
+
+  **Họ tên người đi dự hiển thị** ở mọi nơi (các bảng, nhật ký, danh sách tiết, khung phiếu, “Của tôi”) là người được tính
+  đi dự, theo DS Nhân sự – cách viết của DS cấp của phiếu (người ghi họ tên khác nhau ở hai Sheet hiển thị đúng cách viết
+  của từng cấp), kể cả người ở cấp khác, BGH liên cấp, người đã nghỉ – không lấy ô người dự trống / “Không rõ” / ghi GV
+  dạy làm họ tên (“Không rõ” khi không tính được cho ai; “Tài khoản ngoài DS Nhân sự” khi được tính cho một tài khoản chỉ
+  có email mà ô người dự không ghi họ tên); khung phiếu ghi thêm “Ô người dự trên phiếu ghi: …” khi ô đó khác họ tên hiển
+  thị (so như khi ghép: giữ dấu thanh, không phân biệt hoa / thường). “Phiếu tôi đã dự” cũng theo cách viết của DS cấp
+  của phiếu (không theo họ tên của tài khoản – chỉ là cách viết của một cấp). Thẻ “Ban Giám hiệu dự giờ”: phiếu ghi
+  người dự là Ban Giám Hiệu nhưng được tính cho một GV trong DS của cấp (không thuộc BGH) → dòng của GV đó ghi tổ của họ;
+  người không có trong DS của cấp (cấp khác, đã nghỉ, tài khoản chỉ có email) → “Ngoài danh sách BGH”; thành viên BGH
+  ghép theo người (khóa nhân thân): hai thành viên trùng họ tên là hai dòng, thành viên đã nghỉ trùng họ tên với người
+  đang công tác vẫn được ghi “đã nghỉ”, một người có hai dòng BGH (viết khác) là một dòng. Người vừa ở BGH vừa có dòng
+  độ phủ ở một tổ: họ tên + tổ theo dòng độ phủ như mọi giáo viên – ở góc nhìn cấp, góc nhìn tổ (kể cả góc nhìn tổ lọc
+  từ dữ liệu cả cấp) và “Của tôi”; thẻ “Ban Giám hiệu dự giờ” vẫn coi là thành viên BGH (cùng họ tên đó; chức danh BGH ở
+  góc nhìn cấp và góc nhìn tổ lọc từ dữ liệu cả cấp, “Ban Giám hiệu” ở phạm vi tổ của tổ trưởng – phạm vi này không có
+  danh sách chức danh BGH). Ô tìm kiếm khớp cả
+  họ tên hiển thị này. Ô họ tên người dự **chọn nhầm người** thì phiếu tính cho người bị
+  chọn (kể cả trong “Của tôi” của họ) – sửa ô đó trên Sheet rồi đồng bộ. Mã người dự hiển thị (hồ sơ, Tra cứu) chỉ lấy
+  từ phiếu ghi **mã của chính người đó** – phiếu gửi hộ ghi mã của người gửi không làm sai mã của người được ghi.
 - **Giáo viên chưa đi dự giờ trong kỳ** (thẻ “Dự giờ & độ phủ”, góc nhìn cấp và tổ, cạnh “Giáo viên chưa được dự giờ”):
   giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu và người đã nghỉ / đã chuyển cấp – như danh sách độ
   phủ) **chưa có phiếu dự giờ nào** trong kỳ đang chọn, xếp theo tổ, kèm “x/y GV đã đi dự ít nhất 1 tiết” và nút
   **Xuất CSV** (Tổ, Giáo viên, Chức danh).
-  - Người đi dự = **người được ghi ở ô người dự** (như cột “Lượt đi dự”), họ tên so khớp như khi ghép phiếu – **giữ dấu**
-    (Thu ≠ Thư, Thúy ≠ Thùy; gõ không dấu chỉ nhận khi họ tên đó chỉ có một cách viết trong DS):
-    - phiếu **gửi hộ** tính cho người được ghi, không tính cho người gửi (kể cả khi ô mã ghi mã của người gửi hoặc để trống);
-    - ô người dự để trống / ghi chính mình → người gửi (ô trống mà ô mã ghi mã của **người khác** → không tính cho ai);
-    - hai người **trùng họ tên**: phiếu ghi mã của một người → người đó; không ghi mã của ai trong hai người → cả hai được tính;
-    - không bao giờ tính cho **giáo viên dạy của chính tiết đó**: ô người dự điền nhầm họ tên GV dạy → người dự theo email /
-      mã người dự (chỉ khi họ tên đúng là của GV dạy, giữ dấu – GV dạy “Thư”, ô người dự ghi “Thu” → tính cho Thu);
-    - khách mời, họ tên không khớp ai trong DS → không tính cho ai.
-
-    Lưu ý: tab “Giáo viên đi dự giờ”, “Tra cứu giáo viên”, thẻ “Người đi dự giờ nhiều nhất” và “Của tôi” vẫn tính phiếu gửi
-    hộ cho **người gửi** (“Của tôi” tính thêm cho người được ghi khi ô người dự ghi đủ mã + họ tên của họ), nên với phiếu gửi
-    hộ các nơi đó có thể khác thẻ này.
+  - Người đi dự theo quy tắc **Người đi dự của phiếu** ở trên.
   - Mọi phiếu của cấp đều tính: dự tiết của **tổ khác**, phiếu ghi người dự “Ban Giám Hiệu”. Mỗi cấp tính trên Sheet của
     cấp đó (giáo viên dạy hai cấp chỉ đi dự ở cấp kia vẫn có tên ở cấp này).
   - Theo bộ lọc **Tổ** và khoảng thời gian; **không** theo bộ lọc môn, khối, người dự, tìm kiếm.
@@ -228,8 +287,11 @@ Dùng để **bổ sung** quyền mà “DS Nhân sự” không thể hiện đ
 
 - Các dòng được **cộng dồn** với nhau và với vai trò tự động; một email có thể có nhiều dòng.
 - **`Giáo viên`**: cấp phạm vi “Của tôi” cho email **không có** trong “DS Nhân sự” (vd. giáo viên thỉnh giảng). Khi đó
-  chỉ ghép được các phiếu do chính email đó gửi (“Phiếu tôi đã dự”); muốn ghép cả các tiết người đó dạy, hãy thêm họ
-  vào “DS Nhân sự” kèm **Mã nhân sự** và **Email**.
+  chỉ ghép được các phiếu do chính email đó gửi mà ô người dự ghi họ tên **không khớp đúng** ai trong DS (thường là họ
+  tên của chính họ) hoặc để trống (“Phiếu tôi đã dự”) – khi ô đó trống, họ tên hiển thị ở các bảng cấp/tổ là “Tài khoản
+  ngoài DS Nhân sự” (trong “Của tôi” của GV được dự: “Không rõ”); phiếu họ gửi hộ
+  một người có trong DS tính cho người đó. Muốn ghép cả các
+  tiết người đó dạy, hãy thêm họ vào “DS Nhân sự” kèm **Mã nhân sự** và **Email**.
 - **`Không truy cập`** thu hồi **mọi** quyền của email đó – kể cả quyền tự động từ “DS Nhân sự” và `ADMIN_EMAILS` (lượt
   đồng bộ sẽ cảnh báo trường hợp này) – dùng cho người đã nghỉ nhưng chưa được ghi chú “nghỉ”, hoặc tài khoản không
   được phép xem.
@@ -268,8 +330,8 @@ phép** của người đó. Nhờ vậy phiếu của người không còn quy�
 còn trong dữ liệu cấp/tổ.
 
 **So họ tên** không phân biệt hoa/thường và vị trí đặt dấu (“Hoà” = “Hòa”) nhưng **giữ dấu thanh** (“Thúy” ≠ “Thùy” ≠
-“Thủy”). Họ tên gõ không dấu (“Nguyen Thi Hoa”) chỉ khớp khi cách viết đó ứng với **đúng một** họ tên có dấu trong toàn
-bộ DS Nhân sự.
+“Thủy”). Họ tên không khớp đúng từng dấu với ai – gõ không dấu (“Nguyen Thi Hoa”) hoặc sai dấu thanh – chỉ khớp khi bỏ
+dấu nó ứng với **đúng một** cách viết có dấu trong toàn bộ DS Nhân sự (có từ hai cách viết → không khớp ai).
 
 - **Tiết mình dạy** (cột “Mã nhân viên của thầy cô dạy” + họ tên giáo viên dạy):
   1. mã **và** họ tên cùng khớp → chắc chắn;
@@ -278,15 +340,18 @@ bộ DS Nhân sự.
   3. họ tên không khớp ai trong cấp nhưng mã thuộc **đúng một** người có cùng tên gọi → người đó (họ tên gõ sai). Mã bị
      ghi cho hai người khác nhau → không dùng mã đó;
   4. trùng tên nhiều người hoặc không khớp → **không ghép** (phiếu vẫn có trong dashboard cấp/tổ).
-- **Phiếu mình đi dự:** cột “Địa chỉ email” (người gửi phiếu) là căn cứ chính; người được nêu ở ô họ tên người dự chỉ
-  được tính thêm khi **cả mã lẫn họ tên** người dự cùng chỉ người đó (vd. thư ký gửi hộ). Phiếu không có email khớp →
-  mã/họ tên người dự theo cùng quy tắc trên.
+- **Phiếu mình đi dự:** phiếu có **người đi dự** là mình – quy tắc “Người đi dự của phiếu” ở
+  [Điểm mới so với v1](#điểm-mới-so-với-v1): người được ghi ở ô người dự (phiếu **gửi hộ** thuộc người được ghi, không
+  thuộc người gửi), ô người dự trống / ghi chính mình → người gửi (cột “Địa chỉ email”). Hai người trùng họ tên mà phiếu
+  không ghi mã của ai (và người gửi không phải một trong hai), khách mời → không ai nhận phiếu đó ở vai người dự. Họ tên
+  người dự hiển thị trong “Của tôi” là người được tính đi dự (phiếu mình đã dự → chính mình; tiết mình dạy mà ô người dự
+  trống / ghi họ tên mình → người được tính, hoặc “Không rõ”).
 - **Họ tên GV dạy trùng họ tên người dự** (điền nhầm một ô – trên dữ liệu thật có ~40 phiếu): không dùng họ tên đó cho
   cả hai vai trò. Người dự theo email/mã người dự; người dạy theo **mã GV dạy** (mã phải là của chính người mang họ tên
   đó, hoặc của người có tổ trong DS khớp “tổ GV dạy” trên phiếu); không có mã mà người dự là người khác → họ tên đó là
   của GV dạy. Còn lại → không ghép GV dạy. `npm run dry-run` in danh sách các phiếu này để sửa trên Sheet.
 
-Trong dữ liệu cấp/tổ, mỗi phiếu mang **khóa người đã ghép** (`tp`/`op`, không phải email): hai giáo viên **trùng họ
+Trong dữ liệu cấp/tổ, mỗi phiếu mang **khóa người đã ghép** (`tp` GV dạy / `op` người đi dự, không phải email): hai giáo viên **trùng họ
 tên** (vd. hai giáo viên trùng họ tên trong cùng một tổ) hiển thị thành hai dòng riêng (kèm mã nhân sự) trên thẻ Giáo viên,
 độ phủ tính riêng từng người, và giáo viên có tên trong DS của nhiều cấp chỉ được tính **một lần** ở độ phủ toàn trường.
 
@@ -301,17 +366,17 @@ so với trung bình Tổ Ngữ văn:
   khác → tổ trong DS (người có **nhiều tổ** trong DS: tổ được ghi nhiều nhất khi dạy, rồi khi đi dự). Cùng một tổ đó dùng
   cho danh sách độ phủ, số người “đã nghỉ / chuyển cấp” theo tổ và thẻ “Của tôi” (kể cả người có hai email, dòng DS không
   email, người đã nghỉ còn quyền);
-- người dự: người được ghi ở ô người dự nếu ghép được theo **mã + họ tên** mà không phải người gửi phiếu – phiếu **gửi hộ**
-  (kể cả giữa hai người trùng họ tên): tổ người dự theo người được ghi, không theo người gửi; không thì **người gửi phiếu**
-  (email) khi ô người dự ghi chính họ: họ tên của họ (so khớp giữ dấu thanh như khi ghép: “Thúy” ≠ “Thủy”; gõ không dấu mà
-  trùng nhiều người – trong đó có người gửi – thì theo người gửi, trừ khi ô mã ghi mã của một người khác trong số đó), họ tên
-  **gõ sai của chính họ** (cùng tên gọi, hoặc sai không quá 2 ký tự) kèm mã của họ, hoặc ô họ tên để trống / “không rõ”
-  (ô mã trống hoặc mã của họ); ô họ tên ghi **người khác** mà không ghép được – kể cả họ tên không có trong DS (khách mời,
-  gõ sai họ tên người khác), kể cả khi ô mã ghi mã của người gửi (quen tay khi gửi hộ) → giữ tổ ghi trên phiếu;
+- người dự: tổ của **người đi dự** (quy tắc “Người đi dự của phiếu” ở [Điểm mới so với v1](#điểm-mới-so-với-v1)) –
+  phiếu **gửi hộ** → tổ của người được ghi, không theo người gửi (kể cả khi ô mã ghi mã của người gửi – quen tay khi gửi
+  hộ – hoặc để trống); ô người dự ghi chính người gửi → tổ của người gửi: họ tên của họ (so khớp giữ dấu thanh như khi
+  ghép: “Thúy” ≠ “Thủy”; gõ không dấu mà trùng nhiều người – trong đó có người gửi – thì theo người gửi, trừ khi ô mã ghi
+  mã của một người trong số đó), họ tên **gõ sai của chính họ** (gần giống: sai không quá 2 ký tự khi bỏ dấu, cùng họ và
+  tên gọi, hoặc chỉ ghi phần cuối họ tên) kèm mã của họ, hoặc ô họ tên để trống / “không rõ” (ô mã trống, mã của họ hoặc
+  mã không của ai); khách mời, họ tên không khớp ai trong DS, hai người trùng họ tên mà phiếu không ghi mã của ai (người
+  gửi không phải một trong hai) → giữ tổ ghi trên phiếu;
 - người đã nghỉ việc / chuyển cấp: phiếu cũ tính cho tổ của họ trong DS (dòng đã nghỉ / dòng ở cấp cũ);
 - giữ **tổ ghi trên phiếu** khi:
-  - phiếu chưa ghép được người (giáo viên chưa có trong DS, trùng họ tên mà không có mã…), hoặc gửi hộ cho người chưa ghép
-    được;
+  - phiếu chưa xác định được người (giáo viên chưa có trong DS, khách mời, trùng họ tên mà không có mã…);
   - người đó không có tổ/bộ phận trong DS của cấp đó: thành viên BGH (Tổ/Bộ phận “Ban giám hiệu…”, “BGH…”, “Ban lãnh
     đạo”), tổ trống / “Khác”, chỉ có dòng ghi cấp khác hoặc không có tên trong DS cấp đó – tổ của người đó (độ phủ, “Của
     tôi”) là tổ ghi nhiều nhất ở các tiết họ dạy (chưa được dự thì theo phiếu đi dự);
@@ -335,14 +400,17 @@ ghi tổ khác DS Nhân sự (đã tính theo DS) của từng cấp.
 Để ghép đúng: điền đủ **Mã nhân sự** và **Email** trong “DS Nhân sự”, và bật **“Thu thập địa chỉ email”** trong cài
 đặt Google Form.
 
-**Riêng tư:** phạm vi cá nhân chỉ chứa phiếu của chính người đó. Với phiếu mình đi dự, vẫn thấy tên, lớp, bài dạy, điểm
-và nhận xét của giáo viên được dự (do chính mình viết), nhưng **email, mã nhân sự và khóa người của người khác bị loại
-bỏ**.
+**Riêng tư:** phạm vi cá nhân chỉ chứa phiếu của chính người đó: tiết mình dạy và phiếu có **người đi dự** là mình
+(phiếu gửi hộ thuộc phạm vi của người được ghi, không thuộc phạm vi của người gửi – trừ khi chính người gửi dạy tiết đó;
+trùng họ tên không mã → không ai, trừ khi người gửi là một trong những người trùng họ tên đó). Tiết mình dạy có ghi thêm họ
+tên theo DS của người được tính đi dự khi ô người dự không cho biết người đó (trống, “Không rõ”, ghi họ tên GV dạy) hoặc ghi
+khác (gõ sai, ghi tắt – kể cả gõ không dấu, sai dấu thanh) – cùng họ tên các bảng cấp/tổ hiển thị. Với phiếu mình đi dự, vẫn thấy tên, lớp, bài dạy, điểm và nhận xét của giáo viên được
+dự, nhưng **email, mã nhân sự và khóa người của người khác bị loại bỏ**.
 
 Phạm vi tổ có thêm `obsDays`: **chỉ các ngày** thành viên của tổ đi dự giờ (kể cả dự tiết của tổ khác) – không có tiết,
 lớp, điểm, nhận xét hay người được dự – để tổ trưởng xem được danh sách “Giáo viên chưa đi dự giờ trong kỳ”. Ngày được tính
-cho thành viên theo quy tắc ở [“Điểm mới so với v1”](#điểm-mới-so-với-v1) (thẻ “Giáo viên chưa đi dự giờ trong kỳ”): phiếu gửi hộ không ghi mã cho một người **trùng họ tên** với
-thành viên tổ cũng được tính cho thành viên đó.
+cho thành viên theo quy tắc “Người đi dự của phiếu” ở [“Điểm mới so với v1”](#điểm-mới-so-với-v1): phiếu gửi hộ không ghi
+mã cho một người **trùng họ tên** với thành viên tổ cũng được tính cho thành viên đó (chỉ ngày – không lộ phiếu).
 
 **Số liệu đối sánh** (TB tổ / TB cấp trong “Của tôi” và trong góc nhìn tổ) là số tổng hợp ẩn danh, được công bố sao cho
 **không ai lấy hiệu hai lần công bố mà suy ra được điểm của một tiết dạy / một giáo viên**:
@@ -378,8 +446,8 @@ so sánh: tiết ở cấp nào so với số liệu của cấp đó.
 |---|---|---|
 | `v2_meta/global` | `version: 2`, `syncedAtMs`, `levels: [{cap, label, color, enabled, count, syncedAtMs, stale}]` (`stale` = lượt này không đọc được Sheet của cấp đó, đang giữ dữ liệu lần trước), `trigger` (`cron`, `webhook`, `user` – **không** ghi email người bấm đồng bộ), `durationMs` | người có tài liệu `v2_access` |
 | `v2_access/{email viết thường}` | `email`, `name`, `roles: { bghAll, bghCaps: [cap], toTruong: [{cap, to, label}], person: {key, caps} \| null }`, `scopes: [scopeId]`, `updatedAtMs` | **chỉ chính chủ** |
-| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư), `obsDays` (ngày đi dự giờ của từng người trong `staff`: `{ khóa người k: ['YYYY-MM-DD', …] }`, tăng dần, chỉ người đã có phiếu; **chỉ có ngày** – không có tiết, lớp, điểm hay người được dự). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `obsDays` (như phạm vi cấp, chỉ thành viên tổ – gồm cả ngày dự tiết của tổ khác), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
-| `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp`/`op` = khóa người dạy/người dự đã ghép, và `tgf`/`ogf` = tổ ghi trên phiếu khi `tg`/`og` đã đổi theo DS Nhân sự; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình dự, `to` cả hai – không có `tp`/`op`/`tgf`/`ogf`) | như trên |
+| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh` (mỗi người một lần – theo `k`), `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư), `ident` (`{k, name}` – họ tên theo DS của người đi dự **không có** trong `staff`/`bgh`/`bghOff` của cấp: người ở cấp khác, BGH liên cấp, người đã nghỉ / chuyển cấp – chỉ để gắn nhãn người đi dự; chỉ có khi có), `obsDays` (ngày đi dự giờ của từng người trong `staff`: `{ khóa người k: ['YYYY-MM-DD', …] }`, tăng dần, chỉ người đã có phiếu; **chỉ có ngày** – không có tiết, lớp, điểm hay người được dự). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ; `bgh: 1` – người cũng trong danh sách BGH của cấp), `ident` (`{k, name, group?, bgh?}` – họ tên (+ tổ) theo DS của người đi dự ở tổ khác / BGH / cấp khác / đã nghỉ đã dự tiết của tổ, chỉ để gắn nhãn người đi dự – người có dòng độ phủ theo dòng độ phủ, `bgh: 1` khi người đó cũng trong danh sách BGH của cấp; chỉ có khi có), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `obsDays` (như phạm vi cấp, chỉ thành viên tổ – gồm cả ngày dự tiết của tổ khác), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
+| `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp` = khóa GV dạy đã ghép, `op` = khóa người đi dự (người được ghi ở ô người dự – phiếu gửi hộ không tính cho người gửi; trống khi không xác định được), và `tgf`/`ogf` = tổ ghi trên phiếu khi `tg`/`og` đã đổi theo DS Nhân sự; `om` trống + `omf` = mã người dự ghi trên phiếu khi mã đó không phải của người được tính đã đi dự (vd. phiếu gửi hộ ghi mã người gửi); `onx: 1` = ô người dự không cho biết người dự (trống / “Không rõ” / ghi GV dạy của chính tiết đó) – dashboard không lấy ô đó làm họ tên; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình là người đi dự, và `opn` = họ tên theo DS (cách viết của DS cấp của phiếu) của người được tính đi dự khi ô người dự không cho biết người đó (`onx`) hoặc không ghi đúng y họ tên đó (kể cả chỉ khác dấu / hoa-thường; không có `opn` mà ô người dự ghi họ tên → ô đó là họ tên hiển thị, kể cả ở “Phiếu tôi đã dự”) – không có `tp`/`op`/`tgf`/`ogf`/`omf`) | như trên |
 | `v2_config/state`, `v2_config/lock` | mã băm lần đồng bộ trước, số liệu đối sánh đã công bố (`bench`, kèm `ids` – khóa (id phiếu, giáo viên – ngày dạy) các phiếu mỗi tổ / cấp đã công bố trong năm học), người kích hoạt lượt gần nhất (`lastTrigger`), giới hạn tần suất, khóa chống chạy trùng | **chỉ máy chủ** |
 | `v2_config/staff_<cấp>`, `v2_config/roles` | bản lưu gần nhất của “DS Nhân sự” từng cấp và của trang “Phân quyền” – dùng khi lượt sau không đọc được Sheet | **chỉ máy chủ** |
 
@@ -639,8 +707,13 @@ npm test                          # kiểm thử offline (scripts/*.test.mjs)
 
 - `npm run dry-run` chạy toàn bộ logic đồng bộ v2 trên kho dữ liệu trong bộ nhớ và in: số phiếu từng cấp, danh sách tổ
   đã chuẩn hóa (số phiếu theo biểu mẫu và số nhân sự theo “DS Nhân sự” – để phát hiện tổ lệch tên), vai trò (BGH liên
-  cấp, BGH cấp, tổ trưởng), tỉ lệ ghép phiếu ↔ nhân sự, **danh sách phiếu cần sửa trên Sheet** (họ tên GV dạy trùng
-  họ tên người dự), kích thước các phạm vi, lô ghi lớn nhất và cảnh báo. Không ghi gì lên Firestore.
+  cấp, BGH cấp, tổ trưởng), tỉ lệ ghép phiếu ↔ nhân sự (GV dạy theo kết quả ghép; **người đi dự theo người được tính**
+  – như dashboard: số phiếu xác định được người đi dự, các họ tên mà phiếu **không tính cho ai** ở vai người đi dự kèm lý
+  do và gợi ý sửa – mã không khớp ô người dự (mã của người khác, họ tên gõ sai không gần giống / gần người khác hơn),
+  nhiều cách viết khi bỏ dấu, ô trống / ghi GV dạy mà không xác định được người gửi, GV dạy tự gửi phiếu tiết của mình mà
+  ô người dự trống / ghi chính mình, chỉ có ở DS cấp khác mà không ghi mã, không có trong DS…, người dự trùng họ tên không
+  ghi mã), **danh sách phiếu cần sửa trên Sheet** (họ tên GV dạy trùng họ tên người
+  dự), kích thước các phạm vi, lô ghi lớn nhất và cảnh báo. Không ghi gì lên Firestore.
   `ADMIN_EMAILS` trống → bí danh `admin` dùng một email giả.
 - `?local` chỉ có tác dụng trên `localhost`/`127.0.0.1`: đọc `./dev-data-v2.json` và **bỏ qua đăng nhập**;
   `?as=<bí danh>` chọn danh tính – bí danh là các khóa trong `users` của tệp
@@ -684,9 +757,11 @@ Khi BGH đã duyệt bản Preview:
 
 | Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
 |---|---|---|
-| “Tài khoản chưa được cấp quyền / chưa có dữ liệu” | Chưa đồng bộ lần nào; email không có trong “DS Nhân sự” (hoặc có ghi chú “nghỉ”) và không có trong trang “Phân quyền”/`ADMIN_EMAILS`; email trong Sheet khác email đăng nhập Microsoft 365; bị đặt “Không truy cập” | Đồng bộ; kiểm tra cột Email của “DS Nhân sự”; thêm dòng vào trang “Phân quyền” rồi đồng bộ lại |
+| “Tài khoản chưa được cấp quyền / chưa có dữ liệu” | Chưa đồng bộ lần nào; email không có trong “DS Nhân sự” (hoặc có ghi chú “nghỉ”) và không có trong trang “Phân quyền”/`ADMIN_EMAILS`; email trong Sheet khác email đăng nhập Microsoft 365; bị đặt “Không truy cập” | Đồng bộ; kiểm tra cột Email của “DS Nhân sự” – người có tên trong DS nhưng email khác email đăng nhập: **sửa email ở dòng DS** (thêm dòng `Giáo viên` ở trang “Phân quyền” chỉ mở quyền xem, tài khoản đó không gắn với dòng DS nên tiết họ dạy và phiếu ghi họ tên họ không vào “Của tôi”); người không có trong DS: thêm dòng vào trang “Phân quyền” rồi đồng bộ lại |
 | Thiếu góc nhìn tổ / cấp mong đợi | Chức danh trong “DS Nhân sự” không khớp quy tắc tự động; tên tổ ở trang “Phân quyền” không đúng tên hiển thị | Thêm/sửa dòng ở trang “Phân quyền” (tên tổ đúng như bộ lọc “Tổ” của dashboard) |
 | “Của tôi” trống hoặc thiếu tiết | Mã nhân sự / họ tên trong phiếu khác “DS Nhân sự”; biểu mẫu không thu thập email người gửi | Sửa Mã nhân sự, họ tên cho thống nhất; bật “Thu thập địa chỉ email” trong Google Form |
+| “Của tôi” không có các phiếu mình đã gửi hộ đồng nghiệp | Đúng thiết kế: phiếu gửi hộ tính cho người được ghi ở ô người dự (cả ở “Của tôi” của họ), không tính cho người gửi | Không cần xử lý |
+| Một giáo viên có lượt đi dự / phiếu “Phiếu tôi đã dự” mà họ không dự | Ô họ tên người dự trên phiếu chọn nhầm người (họ tên được tin hơn mã) | Sửa ô họ tên người dự trên Sheet rồi đồng bộ |
 | Một cấp hiện “Chưa kết nối dữ liệu” | Biến `SHEET_ID_<CẤP>` trống ở môi trường đang chạy (Preview/Production) | Đặt biến, tích đúng môi trường, *Redeploy*, đồng bộ |
 | Đồng bộ báo không đọc được Sheet / trang | Sheet chưa chia sẻ cho service account; tên tab khác mặc định | Chia sẻ Người xem cho `client_email`; đặt `SHEET_FORM_TAB_<CẤP>` / `SHEET_STAFF_TAB_<CẤP>` / `ROLES_TAB` đúng tên tab |
 | Đồng bộ dừng: “Không đọc được tab Phân quyền … chưa có bản lưu trước” | Đã đặt `ROLES_SHEET_ID` nhưng Sheet chưa chia sẻ cho service account, hoặc tab không tên `Phân quyền` | Chia sẻ Sheet; đổi tên tab hoặc đặt `ROLES_TAB`; hoặc tạm xóa `ROLES_SHEET_ID` |

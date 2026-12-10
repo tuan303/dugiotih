@@ -249,7 +249,7 @@ async function fetchAll(cfg, fetchTable) {
 }
 
 // Tăng khi đổi cách dựng phạm vi/quyền/đối sánh mà không triển khai lại (chạy cục bộ; trên Vercel mã triển khai đã nằm trong dấu vân tay).
-export const FP_VERSION = 2; // 2: tổ theo DS Nhân sự (applyStaffTos)
+export const FP_VERSION = 3; // 2: tổ theo DS Nhân sự (applyStaffTos); 3: người đi dự = người được ghi ở ô người dự (creditOf), om/omf, ident của phạm vi tổ
 /**
  * Dấu vân tay của MỌI đầu vào quyết định nội dung ghi ra Firestore: dữ liệu thô các tab đã đọc, chế độ chia sẻ, cấu hình
  * (Sheet/tab, ADMIN_EMAILS, tên miền), thang xếp loại, lần triển khai (mã + biến môi trường) và tuần chốt số liệu đối sánh

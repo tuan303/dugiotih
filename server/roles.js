@@ -25,7 +25,7 @@
 // Ghép phiếu: dùng MỌI dòng DS Nhân sự (kể cả dòng đã nghỉ, không email, bị thu hồi quyền) gom thành “nhân thân” (scopes.js)
 // để phiếu của người không còn quyền KHÔNG bị đưa cho đồng nghiệp trùng họ tên.
 import { CAPS, CAP_INFO, TO_BGH, TO_OTHER, fold, nameKey, clean, cellStr, hash53, normTo, parseCaps, emailsIn } from '../lib/shared.js';
-import { matchRecords, effectiveTo, applyStaffTos, scopeIdLevel, scopeIdTo, scopeIdPerson, toLabel } from './scopes.js';
+import { matchRecords, observerStats, effectiveTo, applyStaffTos, personMatches, scopeIdLevel, scopeIdTo, scopeIdPerson, toLabel } from './scopes.js';
 import { envAdmins } from './auth.js';
 
 export const DEFAULT_ROLES_TAB = 'Phân quyền';
@@ -198,7 +198,7 @@ function movedWarnings(humans, levels) {
  * @param {object[]} [p.rolesRows]  parseRolesTable().rows
  * @param {object} [p.env]          ADMIN_EMAILS
  * @returns {{ access: Record<string, {email, name, roles, scopes}>, people: object[], tos: {cap,to}[], warnings: string[],
- *   stats: object, humans: object[], recKeys: Map<object,{tp,op,ops?,tg?,og?}>, rowKey: (row)=>string,
+ *   stats: object, humans: object[], recKeys: Map<object,{tp,op,ops?,tg?,og?,oc,obd}>, rowKey: (row)=>string,
  *   rowTo: (row, cap)=>string }}  rowTo: tổ trong cấp `cap` của người có dòng DS đó (cùng nguồn với tổ trên phiếu)
  */
 export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
@@ -307,9 +307,13 @@ export function resolveAccess({ levels = {}, rolesRows = [], env = {} } = {}) {
     }
   }
   warnings.push(...movedWarnings(humans, levels));
-  const { byPerson, recKeys, stats: matchStats } = matchRecords(humans, levels);
-  // Tổ theo nhân thân (mọi dòng DS, mọi email của người đó) – một nguồn cho tổ trên phiếu, tổ của phạm vi cá nhân và độ phủ.
+  const { recKeys, stats: matchStats } = matchRecords(humans, levels);
+  // Người đi dự của từng phiếu (phiếu gửi hộ → người được ghi ở ô người dự) và tổ theo nhân thân (mọi dòng DS, mọi email của người
+  // đó) – một nguồn cho người đi dự / tổ trên phiếu, phạm vi cá nhân và độ phủ.
   const { count: retagged, toOf } = applyStaffTos(humans, recKeys, row => (owned.get(row) || []).length > 0);
+  // Phiếu của từng tài khoản: tiết người đó dạy + phiếu người đó được tính đã đi dự (không phải mọi phiếu người đó gửi).
+  const byPerson = personMatches(humans, recKeys);
+  observerStats(humans, recKeys, matchStats); // số liệu người đi dự (dry-run) theo người được tính, như dashboard
   for (const cap of CAPS) if (matchStats[cap]) matchStats[cap].dsTo = retagged[cap] || { tg: 0, og: 0 };
   const hidOfPerson = new Map();
   for (const h of humans) for (const p of h.persons) hidOfPerson.set(p.key, h.hid);

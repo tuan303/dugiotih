@@ -706,6 +706,34 @@ describe('runSync v2 – tổ theo DS Nhân sự', () => {
     const b = (await after.store.get(scopePath('T_tih_to-1'))).benchmarks.tos.tih['Tổ 1'];
     assert.deepEqual([b.teachers, b.suppressed], [2, true], 'Tổ 1 còn 2 GV được dự → không công bố');
   });
+
+  test('phiếu GỬI HỘ ghi mã người gửi: tính cho người được ghi (om trống, mã gốc ở omf); đồng bộ lại không báo “phiếu được cập nhật”; Sheet phiếu lỗi (dùng lại phiếu đã lưu) → giữ nguyên người đi dự và mã', async () => {
+    const { store, src, sync, t } = setup();
+    // Phạm Văn Hai (mã 100131) gửi hộ Lý Văn Sáu, ô mã người dự ghi mã của chính Hai
+    src.tables[SHEET_TIH][FORM_TAB].rows.push(tihRow(700, { oe: em('gv.hai'), om: 100131, og: 'Tổ 1', obsCol: 'to1', on: 'Lý Văn Sáu', tm: 100130, tg: 'Tổ 1', teachCol: 'to1', tn: 'Nguyễn Thị Một' }));
+    await sync();
+    const pick = async () => (await scopeRecords(store, 'L_tih')).find(r => r.on === 'Lý Văn Sáu' && r.tn === 'Nguyễn Thị Một');
+    const r0 = await pick();
+    assert.deepEqual([r0.om, String(r0.omf)], ['', '100131']);
+    const [pSau, pHai] = [await pIdOf(store, 'gv.sau'), await pIdOf(store, 'gv.hai')];
+    const mine = async p => (await scopeRecords(store, p)).filter(r => r.id === r0.id);
+    assert.deepEqual((await mine(pSau)).map(r => [r.rel, r.om, 'omf' in r]), [['o', '', false]], 'người được ghi nhận phiếu, không có omf');
+    assert.deepEqual(await mine(pHai), [], 'người gửi hộ không nhận phiếu');
+    // Chỉ đổi DS Nhân sự (thêm một người không liên quan) → lượt đồng bộ chạy nhưng không phiếu nào “được cập nhật”
+    src.tables[SHEET_TIH][STAFF_TAB] = tihStaffTable([...TIH_STAFF_ROWS, [100990, 'Người Mới Vào', 'Tiểu học', 'Tổ 2', 'GVCN 2A4', em('moi.vao')]]);
+    t.now += 15 * 60_000;
+    const r = await sync({ trigger: 'webhook' });
+    assert.equal(r.skipped, undefined);
+    assert.deepEqual([r.added, r.updated, r.removed], [0, 0, 0], 'om/omf khôi phục đúng phiếu gốc khi so sánh');
+    assert.deepEqual(await pick(), r0);
+    // Sheet phiếu Tiểu học lỗi → dùng lại phiếu đã lưu (formRecord): người đi dự, om/omf như cũ
+    t.now += 3_600_000;
+    src.fail[`${SHEET_TIH}/${FORM_TAB}`] = Object.assign(new Error('Không có quyền đọc Google Sheet (tab “Câu trả lời biểu mẫu 1”).'), { expose: true });
+    const r2 = await sync();
+    assert.equal(r2.levels.tih.stale, true);
+    assert.deepEqual(await pick(), r0);
+    assert.deepEqual((await mine(pSau)).map(x => x.rel), ['o']);
+  });
 });
 
 /* =====================================================================

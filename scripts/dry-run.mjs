@@ -175,13 +175,27 @@ async function main() {
     if (rows.some(x => x.cap !== cap)) return `chỉ có trong DS ${[...new Set(rows.filter(x => x.cap !== cap).map(x => CAP_INFO[x.cap].label))].join(', ')} (khác cấp → không ghép theo tên)`;
     return 'không có trong DS Nhân sự';
   };
+  // Người dự không tính cho ai (unmatchedObservers): lý do máy chủ ghi lại khi tính người đi dự (unmatchedWhy – creditOf ở
+  // server/scopes.js), nhiều lý do → lý do nhiều phiếu nhất trước; không có trong DS / chỉ có ở cấp khác → như hint.
+  const WHY = {
+    teacher: 'ô người dự ghi họ tên GV dạy của chính tiết đó, không xác định được người gửi (không có trong DS hoặc biểu mẫu không thu email) và ô mã người dự không chỉ ra ai – sửa ô người dự trên Sheet',
+    sender: 'ô người dự trống / “Không rõ”, không xác định được người gửi (không có trong DS hoặc biểu mẫu không thu email) – sửa ô người dự trên Sheet',
+    own: 'GV dạy tự gửi phiếu tiết của mình mà ô người dự trống / ghi chính mình (kể cả khi ô mã là mã của người khác) – sửa ô người dự (họ tên người đi dự) trên Sheet',
+    code: 'mã người dự không khớp ô người dự: mã của người khác mà ô người dự trống, hoặc họ tên gõ không gần giống người có mã đó (hay gần một người khác trong DS hơn) – kiểm tra ô người dự / mã',
+    spelling: 'khớp nhiều cách viết khi bỏ dấu (gõ không dấu / sai dấu) – gõ đúng dấu hoặc ghi mã người dự',
+  };
+  const obsHint = (cap, name, why) => {
+    const ys = Object.entries(why || {}).sort((a, b) => b[1] - a[1]);
+    const txt = [...new Set(ys.map(([y]) => WHY[y] || hint(cap, name)))];
+    return txt.length ? txt.join(' | ') : hint(cap, name);
+  };
   for (const cap of CAPS) {
     const m = st.match[cap];
     if (!m?.records) continue;
     console.log(`-- ${CAP_INFO[cap].label}: ${m.records} phiếu`);
     console.log(`   Người dạy được ghép : ${m.taught}/${m.records} (${pct(m.taught, m.records)})  [${Object.entries(m.taughtHow).map(([k, v]) => `${k} ${v}`).join(', ')}]`);
-    console.log(`   Người dự được ghép  : ${m.observed}/${m.records} (${pct(m.observed, m.records)})`);
-    if (m.heldBack) console.log(`   Ghép được người nhưng người đó không có tài khoản được phép (nghỉ / bị thu hồi / email trùng): ${m.heldBack} phiếu – không hiển thị cho ai`);
+    console.log(`   Người đi dự xác định được: ${m.observed}/${m.records} (${pct(m.observed, m.records)})  [phiếu gửi hộ tính cho người được ghi ở ô người dự]`);
+    if (m.heldBack) console.log(`   GV dạy / người đi dự đã xác định nhưng không có tài khoản được phép (nghỉ / bị thu hồi / không có email / email trùng): ${m.heldBack} phiếu – không hiện ở “Của tôi” của người đó`);
     if (m.dsTo?.tg || m.dsTo?.og) console.log(`   Phiếu ghi tổ khác DS Nhân sự (đã tính theo tổ trong DS): tổ GV dạy ${m.dsTo.tg} phiếu · tổ người dự ${m.dsTo.og} phiếu`);
     const same = (levels[cap]?.records || []).filter(x => fold(x.tn) && fold(x.tn) !== 'khong ro' && fold(x.tn) === fold(x.on));
     if (same.length) {
@@ -192,7 +206,9 @@ async function main() {
     const ut = Object.entries(m.unmatchedTeachers).sort((a, b) => b[1] - a[1]);
     if (ut.length) console.log(`   GV dạy chưa ghép (${ut.length} tên): ${ut.slice(0, 12).map(([n, k]) => `${n} ×${k} (${hint(cap, n)})`).join('; ')}${ut.length > 12 ? '; …' : ''}`);
     const uo = Object.entries(m.unmatchedObservers).sort((a, b) => b[1] - a[1]);
-    if (uo.length) console.log(`   Người dự chưa ghép (${uo.length} tên): ${uo.slice(0, 12).map(([n, k]) => `${n} ×${k} (${hint(cap, n)})`).join('; ')}${uo.length > 12 ? '; …' : ''}`);
+    if (uo.length) console.log(`   Phiếu không tính cho ai ở vai người đi dự (${uo.length} tên): ${uo.slice(0, 12).map(([n, k]) => `${n} ×${k} (${obsHint(cap, n, m.unmatchedWhy?.[n])})`).join('; ')}${uo.length > 12 ? '; …' : ''}`);
+    const so = Object.entries(m.sharedObservers || {}).sort((a, b) => b[1] - a[1]);
+    if (so.length) console.log(`   Người dự trùng họ tên, phiếu không ghi mã của ai (${so.length} tên – các bảng và “Của tôi” không tính cho ai; ghi mã người dự để phân biệt): ${so.slice(0, 12).map(([n, k]) => `${n} ×${k}`).join('; ')}${so.length > 12 ? '; …' : ''}`);
     const inCap = people.filter(p => (p.rowsByCap[cap] || []).length);
     const never = inCap.filter(p => !p.matches.some(x => x.rec.cap === cap));
     console.log(`   Nhân sự (có email) chưa có phiếu nào ở cấp này: ${never.length}/${inCap.length}`);

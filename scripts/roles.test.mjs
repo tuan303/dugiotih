@@ -7,7 +7,7 @@ import { parseFormTable, parseStaffTable, fold, nameKey, TO_BGH, TO_OTHER, LEVEL
 import { resolveAccess, parseRolesTable, parseRoleName } from '../server/roles.js';
 import {
   buildScopes, benchmark, makeMatcher, personRecord, MIN_BENCH_TEACHERS, levelStaff, scopeIdTo, effectiveTo,
-  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES, benchGroupId, obsDaysOf, staffObsKey,
+  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES, benchGroupId, obsDaysOf, staffObsKey, formRecord,
 } from '../server/scopes.js';
 import { hydrate, hash53 } from '../lib/shared.js';
 import {
@@ -521,11 +521,11 @@ describe('Tổ theo DS Nhân sự (DS là chuẩn, kể cả khi biểu mẫu gh
     const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
     assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ Toán', 'Tổ KHCN'], ['Tổ KHCN', 'Tổ Toán']]);
   });
-  test('người gửi ghi MÃ CỦA MÌNH nhưng họ tên người khác (gửi hộ, quen tay gõ mã): không lấy tổ của người gửi – giữ tổ ghi trên phiếu', () => {
+  test('người gửi ghi MÃ CỦA MÌNH nhưng họ tên người khác (gửi hộ, quen tay gõ mã): không lấy tổ của người gửi – tổ của người được ghi', () => {
     const teach = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
     const S = scenario({
       thcsRows: [
-        // trợ lý (Văn phòng) gửi hộ Nguyễn Thị Toán (Tổ Toán), ô mã ghi mã của trợ lý
+        // trợ lý (Văn phòng) gửi hộ Nguyễn Thị Toán (Tổ Toán), ô mã ghi mã của trợ lý, tổ người dự ghi nhầm → người dự là Toán → Tổ Toán
         thcsRow(0, { oe: em('troly'), om: 101700, og: 'Tổ KHCN', obsCol: 'toan', on: 'Nguyễn Thị Toán', ...teach }),
         // mã của mình + họ tên gõ sai (không khớp ai, giống họ tên của mình) → vẫn là tự dự → tổ của người gửi
         thcsRow(1, { oe: em('troly'), om: 101700, og: 'Tổ Toán', obsCol: 'toan', on: 'Lê Trợ Lí', ...teach }),
@@ -537,7 +537,13 @@ describe('Tổ theo DS Nhân sự (DS là chuẩn, kể cả khi biểu mẫu gh
       ],
     });
     const recs = S.recsOf('L_thcs').sort((a, b) => (a.ts < b.ts ? -1 : 1));
-    assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ KHCN', undefined], ['Văn phòng', 'Tổ Toán'], ['Tổ Toán', undefined], ['Tổ Toán', undefined], ['Văn phòng', 'Tổ Toán']]);
+    assert.deepEqual(recs.map(r => [r.og, r.ogf]), [['Tổ Toán', 'Tổ KHCN'], ['Văn phòng', 'Tổ Toán'], ['Tổ Toán', undefined], ['Tổ Toán', undefined], ['Văn phòng', 'Tổ Toán']]);
+    const hid = name => S.scope('L_thcs').doc.staff.concat(S.scope('L_thcs').doc.bgh).find(x => x.name === name)?.k;
+    // người đi dự trên dữ liệu cấp (op): người được ghi (0); người gửi khi tự dự (1, 4); khách mời / gõ sai họ tên người khác → không ai (2, 3)
+    assert.deepEqual(recs.map(r => r.op), [hid('Nguyễn Thị Toán'), S.res.recKeys.get(S.thcs.records[1]).op, '', '', S.res.recKeys.get(S.thcs.records[4]).op]);
+    assert.ok(recs[1].op && recs[1].op === recs[4].op && recs[1].op !== recs[0].op);
+    assert.deepEqual(S.relOf('troly').map(x => x.split(':')[0]), ['o', 'o'], 'trợ lý chỉ nhận 2 phiếu tự dự, không nhận phiếu gửi hộ / khách mời');
+    assert.deepEqual(S.relOf('totruong.toan'), [`o:${recs[0].id}`], 'người được ghi nhận phiếu gửi hộ ở “Của tôi”');
   });
   test('họ tên người dự so khớp GIỮ dấu thanh như bộ ghép: người gửi “Thúy” ghi “Thủy” (người khác) → không phải tự dự', () => {
     const thcsStaff = [...THCS_STAFF_ROWS,
@@ -914,6 +920,14 @@ describe('Hồi quy – họ tên GV dạy TRÙNG họ tên người dự (đi�
     assert.deepEqual(S.relOf('gv.bon'), [], 'mã của người tổ khác (không khớp tổ GV dạy) → không đưa phiếu cho người đó');
     assert.equal(S.res.stats.match.tih.taughtHow['shared-name'], 2);
   });
+  test('người đi dự ở dữ liệu cấp (op) và danh sách “GV chưa đi dự giờ”: họ tên chép sang cả hai ô không tính cho người mang họ tên đó', () => {
+    const L = S.scope('L_tih').doc, k = n => [...L.staff, ...L.bgh].find(x => x.name === n)?.k;
+    const byId = new Map(S.recsOf('L_tih').map(r => [r.id, r]));
+    // 3: ô người dự = ô GV dạy = “Phạm Văn Hai”, GV dạy theo mã là Lý Văn Sáu → người dự theo email / mã người dự (Một), không phải Hai
+    assert.deepEqual(ids.map(id => byId.get(id).op), [k('Nguyễn Thị Một'), k('Trần Thị Phó'), k('Nguyễn Thị Một'), k('Nguyễn Thị Một'), k('Nguyễn Thị Một')]);
+    assert.ok(k('Phạm Văn Hai') && !(k('Phạm Văn Hai') in L.obsDays), 'Hai không được tính là đã đi dự');
+    assert.ok(L.obsDays[k('Nguyễn Thị Một')]?.length > 0);
+  });
 });
 
 describe('Hồi quy – người không còn quyền vẫn “giữ” phiếu của mình (không rơi sang đồng nghiệp trùng họ tên)', () => {
@@ -1048,20 +1062,44 @@ describe('Hồi quy – thu hồi viết khác chữ (không nhận ra vai trò)
   });
 });
 
-describe('Hồi quy – người dự: email người gửi phiếu là chính', () => {
+describe('Hồi quy – tổ của người KHÔNG có tổ hợp lệ trong DS không suy ra từ phiếu họ chỉ gửi hộ', () => {
+  const S = scenario({
+    thcsStaff: [...THCS_STAFF_ROWS, [101950, 'Vũ Văn Thiết Bị', 'THCS', 'Khác', 'Nhân viên thiết bị', em('nv.khac')]],
+    thcsRows: [
+      // nhân viên (tổ “Khác” trong DS) gửi hộ tổ trưởng Toán hai lần – không dạy, không tự dự tiết nào
+      thcsRow(0, { oe: em('nv.khac'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' }),
+      thcsRow(1, { oe: em('nv.khac'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', tm: 100082, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Phạm Văn Toán Hai' }),
+    ],
+  });
+  test('độ phủ và “Của tôi” của người gửi không bị xếp vào tổ của người được gửi hộ', () => {
+    const row = S.scope('L_thcs').doc.staff.find(x => x.name === 'Vũ Văn Thiết Bị');
+    assert.ok(row && row.group !== 'Tổ Toán', `tổ trong danh sách độ phủ: ${row?.group}`);
+    assert.deepEqual(S.pScope('nv.khac').doc.tos.thcs || [], []);
+    assert.deepEqual(S.relOf('nv.khac'), []);
+    assert.equal(S.relOf('totruong.toan').length, 2);
+  });
+});
+
+describe('Hồi quy – người dự: phiếu GỬI HỘ thuộc về người được ghi ở ô người dự, không thuộc người gửi', () => {
   const S = scenario({
     tihRows: [
-      // email + mã người dự = Phạm Văn Hai, ô họ tên người dự ghi Lý Văn Sáu → chỉ Hai là người dự
+      // email + mã người dự = Phạm Văn Hai (quen tay gõ mã của mình khi gửi hộ), ô họ tên người dự ghi Lý Văn Sáu → người dự là Sáu
       tihRow(0, { oe: em('gv.hai'), om: 100131, og: 'Tổ 1', obsCol: 'to1', on: 'Lý Văn Sáu', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
-      // email = Hai, mã + họ tên người dự cùng chỉ Nguyễn Thị Một (người gửi hộ) → cả hai
+      // email = Hai, mã + họ tên người dự cùng chỉ Nguyễn Thị Một (Hai gửi hộ Một) → người dự là Một
       tihRow(1, { oe: em('gv.hai'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
     ],
   });
-  test('họ tên người dự mâu thuẫn với email + mã → không đưa phiếu cho người được nêu tên', () => {
+  test('“Của tôi”: người được ghi nhận phiếu ở vai người dự, người gửi không nhận', () => {
     const ids = S.tih.records.map(r => r.id);
-    assert.deepEqual(S.relOf('gv.sau'), []);
-    assert.deepEqual(S.relOf('gv.hai'), [`o:${ids[0]}`, `o:${ids[1]}`].sort());
+    assert.deepEqual(S.relOf('gv.sau'), [`o:${ids[0]}`]);
+    assert.deepEqual(S.relOf('gv.hai'), []);
     assert.deepEqual(S.relOf('totruong1'), [`o:${ids[1]}`]);
+    assert.deepEqual(S.relOf('gv.ba'), [`t:${ids[0]}`, `t:${ids[1]}`].sort(), 'GV dạy vẫn nhận tiết của mình');
+  });
+  test('dữ liệu cấp/tổ: op = người được ghi (cùng khóa với danh sách nhân sự), không phải người gửi', () => {
+    const k = name => S.scope('L_tih').doc.staff.find(x => x.name === name)?.k;
+    assert.deepEqual(S.recsOf('L_tih').sort((a, b) => (a.ts < b.ts ? -1 : 1)).map(r => r.op), [k('Lý Văn Sáu'), k('Nguyễn Thị Một')]);
+    assert.ok(k('Lý Văn Sáu') && k('Nguyễn Thị Một') && !S.recsOf('L_tih').some(r => r.op === k('Phạm Văn Hai')));
   });
 });
 
@@ -1661,7 +1699,866 @@ describe('buildScopes – obsDays: ai được tính đã đi dự (họ tên so
 
   test('khóa obd chỉ ở máy chủ: phiếu trong phạm vi cấp / tổ không có trường mới', () => {
     for (const id of ['L_thcs', scopeIdTo('thcs', 'Tổ Toán')]) {
-      assert.ok(S.recsOf(id).every(r => !('obd' in r) && !('obs' in r)), id);
+      assert.ok(S.recsOf(id).every(r => !('obd' in r) && !('obs' in r) && !('oc' in r)), id);
     }
+  });
+
+  test('CÙNG quy tắc cho người đi dự ở mọi nơi: op trên phiếu (tab “Giáo viên đi dự giờ”, “Tra cứu”, “Người đi dự giờ nhiều nhất”) = người duy nhất được tính', () => {
+    const ids = S.thcs.records.map(r => r.id);
+    const byId = new Map(S.recsOf('L_thcs').map(r => [r.id, r]));
+    const bgh = L.bgh.find(b => b.name === 'Đỗ Thị Thường Trực')?.k;
+    assert.ok(bgh);
+    assert.deepEqual(ids.map(id => byId.get(id).op), [
+      kOf('Nguyễn Thị Thư'), kOf('Nguyễn Thị Thúy'), kOf('Nguyễn Thị Toán'), '', bgh, kOf('Trần Thị Sử'), '',
+      '', // 7: hai người trùng họ tên, không mã → không chọn ai (danh sách chưa đi dự tính cho cả hai)
+      kOf('Phan Phó Tổ'), '', '', kOf('Nguyễn Thị Thu'), kOf('Nguyễn Thị Thu'), kOf('Nguyễn Thị Thu'), kOf('Lê Văn Trùng', 'Tổ Ngữ văn'),
+      kOf('Nguyễn Thị Toán'),
+    ]);
+    assert.ok(!S.recsOf('L_thcs').some(r => r.op === kOf('Nguyễn Thị Văn')), 'người GỬI HỘ không phải người đi dự của phiếu nào');
+    // tổ người dự theo người đi dự: gửi hộ Thúy (Tổ Toán) – ô tổ người dự ghi Tổ Ngữ văn (tổ người gửi) → Tổ Toán
+    assert.deepEqual([byId.get(ids[1]).og, byId.get(ids[1]).ogf], ['Tổ Toán', 'Tổ Ngữ văn']);
+    assert.deepEqual([byId.get(ids[7]).og, byId.get(ids[7]).ogf], ['Tổ Ngữ văn', undefined], 'trùng họ tên không mã → giữ tổ ghi trên phiếu');
+  });
+
+  test('“Của tôi”: phiếu ở vai người dự thuộc người được ghi (không phải người gửi); trùng họ tên không mã → không ai', () => {
+    const ids = S.thcs.records.map(r => r.id);
+    const o = (...is) => is.map(i => `o:${ids[i]}`), t = (...is) => is.map(i => `t:${ids[i]}`);
+    const want = {
+      'totruong.van': [], // gửi hộ 9 phiếu, không tự dự phiếu nào
+      'thu.van': [...o(0), ...t(11, 12, 13)],
+      'thu.toan': o(11, 12, 13),
+      'thuy.toan': o(1),
+      'thuy.van': [],
+      'totruong.toan': o(2, 15),
+      'gv.anh': t(0, 1, 2, 3, 5, 7, 8, 9, 10, 15), // phiếu 3, 10: chính GV dạy ở ô người dự / mã → chỉ là tiết của mình
+      'gv.su': o(5),
+      'gv.toan2': [], // ô họ tên trống, mã của người khác
+      'pht.thcs': o(4),
+      'photo': o(8),
+      'haidong': t(4, 6),
+      'trung.toan': t(14),
+      'trung.van': o(14),
+    };
+    for (const [who, list] of Object.entries(want)) assert.deepEqual(S.relOf(who), list.sort(), who);
+  });
+});
+
+describe('Hồi quy – người đi dự: tài khoản chỉ có email, họ tên gõ sai kèm mã, mã hiển thị (om/omf), nhãn ở phạm vi tổ, số liệu dry-run', () => {
+  const MOI = 'moi@truong.vn';
+  const tihRows = [
+    // 0: tài khoản chỉ có email (Phân quyền “Giáo viên”, không có trong DS) tự dự – ghi họ tên của mình (không khớp ai trong DS)
+    tihRow(0, { oe: MOI, om: null, og: 'Tổ 1', obsCol: 'to1', on: 'Cô Giáo Mới', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 1: … gửi hộ một người có trong DS → người được ghi
+    tihRow(1, { oe: MOI, om: null, og: 'Tổ 1', obsCol: 'to1', on: 'Lý Văn Sáu', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
+    // 2: … ô người dự trống, ô mã ghi mã của NGƯỜI KHÁC → không ai
+    tihRow(2, { oe: MOI, om: 100130, og: 'Tổ 1', obsCol: 'to1', on: '', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 3: … họ tên lạ + mã của một người có TÊN GỌI khác → không ai (không đoán)
+    tihRow(3, { oe: MOI, om: 100131, og: 'Tổ 1', obsCol: 'to1', on: 'Khách Mời Lạ', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
+    // 4: họ tên gõ sai (Lí ≠ Lý) + mã đúng của Sáu, người gửi là đồng nghiệp có trong DS → Sáu
+    tihRow(4, { oe: em('gv.hai'), om: 100136, og: 'Tổ 1', obsCol: 'to1', on: 'Lí Văn Sáu', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
+    // 5: … người gửi ngoài DS → cũng Sáu (không phụ thuộc người gửi)
+    tihRow(5, { oe: 'ai.do@ngoai.vn', om: 100136, og: 'Tổ 1', obsCol: 'to1', on: 'Lí Văn Sáu', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 6: gửi hộ, ô mã ghi mã CỦA NGƯỜI GỬI (Hai) → tính cho Sáu; mã đó không hiển thị như mã của Sáu
+    tihRow(6, { oe: em('gv.hai'), om: 100131, og: 'Tổ 1', obsCol: 'to1', on: 'Lý Văn Sáu', tm: 100130, tg: 'Tổ 1', teachCol: 'to1', tn: 'Nguyễn Thị Một' }),
+    // 7: tự dự, mã của mình → giữ mã
+    tihRow(7, { oe: em('totruong1'), om: 100130, og: 'Tổ 1', obsCol: 'to1', on: 'Nguyễn Thị Một', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 8: GV tổ khác (Bốn – Tổ Tiếng Anh) dự tiết của Tổ 1, ô người dự “Không rõ” → người gửi (Bốn)
+    tihRow(8, { oe: em('gv.bon'), om: null, og: 'Tổ Tiếng Anh', obsCol: 'ta', on: 'Không rõ', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 9: BGH dự tiết của Tổ 1
+    tihRow(9, { oe: em('pho.tih'), om: 100191, og: 'Ban Giám hiệu', obsCol: 'bgh', on: 'Trần Thị Phó', tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' }),
+  ];
+  const thcsRows = [
+    // 0: hai người trùng họ tên “Ninh Thị Lan Anh”, phiếu không ghi mã của ai
+    thcsRow(0, { oe: em('tv.bgh'), om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Ninh Thị Lan Anh', tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' }),
+  ];
+  const S = scenario({ tihRows, thcsRows, roles: [[MOI, 'Giáo viên', 'Tiểu học', '', '']] });
+  const ids = S.tih.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === ids[i]);
+  const o = (...is) => is.map(i => `o:${ids[i]}`);
+
+  test('tài khoản chỉ có email: phiếu tự gửi ghi họ tên không khớp ai trong DS → của họ; gửi hộ người trong DS → người được ghi', () => {
+    assert.deepEqual(S.relOf(MOI), o(0));
+    assert.ok(S.relOf('gv.sau').includes(o(1)[0]));
+    assert.ok(L(0).op && L(0).op !== L(1).op);
+  });
+  test('ô người dự trống + mã người khác, hoặc họ tên lạ + mã của người có tên gọi khác → không tính cho ai', () => {
+    for (const i of [2, 3]) assert.equal(L(i).op, '', `phiếu ${i}`);
+    assert.ok(!S.relOf('totruong1').includes(o(2)[0]) && !S.relOf('gv.hai').includes(o(3)[0]));
+    assert.ok(!S.relOf(MOI).includes(o(2)[0]) && !S.relOf(MOI).includes(o(3)[0]));
+  });
+  test('họ tên gõ sai + mã đúng của người có cùng tên gọi → người đó, dù người gửi là đồng nghiệp trong DS hay người ngoài', () => {
+    const sau = S.relOf('gv.sau');
+    for (const x of o(4, 5)) assert.ok(sau.includes(x), x);
+    assert.ok(!S.relOf('gv.hai').some(x => o(4, 5).includes(x)));
+    assert.equal(L(4).op, L(5).op);
+    assert.equal(L(4).op, L(1).op, 'cùng một người với phiếu ghi đúng họ tên');
+  });
+  test('mã người dự hiển thị chỉ là mã của người được tính: gửi hộ ghi mã người gửi → om trống + omf (bản gốc); formRecord khôi phục', () => {
+    assert.deepEqual([L(6).om, String(L(6).omf)], ['', '100131']);
+    assert.equal(String(L(7).om), '100130');
+    assert.ok(!('omf' in L(7)));
+    assert.equal(String(formRecord(L(6)).om), '100131');
+    assert.ok(!('omf' in formRecord(L(6))));
+    assert.equal(L(2).om, '', 'không ai được tính → mã cũng không gắn cho ai');
+    for (const p of S.res.people) for (const r of S.recsOf(`P_${p.key}`)) assert.ok(!('omf' in r), 'phạm vi cá nhân không có omf');
+    const r6 = S.pRecs('gv.sau').find(r => r.id === ids[6]);
+    assert.equal(r6.om, '');
+    assert.ok(!S.pRecs('gv.hai').some(r => r.id === ids[6]), 'người gửi hộ không nhận phiếu');
+  });
+  test('phạm vi tổ: người đi dự ở tổ khác / BGH có họ tên + tổ theo DS (ident) – kể cả khi ô người dự ghi “Không rõ”', () => {
+    const T = S.scope('T_tih_to-1');
+    const ident = T.doc.ident || [];
+    const byK = new Map(ident.map(x => [x.k, x]));
+    assert.deepEqual(byK.get(L(8).op), { k: L(8).op, name: 'Hoàng Văn Bốn', group: 'Tổ Tiếng Anh' });
+    assert.deepEqual(byK.get(L(9).op), { k: L(9).op, name: 'Trần Thị Phó', group: TO_BGH });
+    assert.ok(!byK.has(L(7).op), 'thành viên tổ không lặp lại trong ident');
+    const own = new Set(T.doc.staff.map(s => s.k));
+    assert.ok(ident.every(x => !own.has(x.k)));
+    assert.ok(!('ident' in S.scope('L_tih').doc), 'phạm vi cấp đã có DS đầy đủ');
+  });
+  test('số liệu người đi dự (dry-run) theo người được tính, như dashboard', () => {
+    const m = S.res.stats.match;
+    assert.equal(m.tih.observed, 8, 'phiếu 0, 1, 4–9');
+    assert.deepEqual(m.tih.unmatchedObservers, { 'Không rõ': 1, 'Khách Mời Lạ': 1 });
+    assert.deepEqual(m.tih.unmatchedWhy, { 'Không rõ': { code: 1 }, 'Khách Mời Lạ': { code: 1 } }, 'lý do: mã người dự là của người khác');
+    assert.deepEqual(m.tih.sharedObservers, {});
+    assert.deepEqual([m.thcs.observed, m.thcs.sharedObservers], [0, { 'Ninh Thị Lan Anh': 1 }]);
+    assert.deepEqual(m.thcs.unmatchedObservers, {});
+    assert.equal(S.recsOf('L_thcs')[0].op, '');
+  });
+});
+
+describe('Hồi quy – người đi dự: mã phải đi kèm họ tên gần giống, ô ghi GV dạy, tài khoản chỉ có email, onx, lý do không tính, ident', () => {
+  const MOI = 'moi@truong.vn';
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100701, 'Phan Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A7', em('gv.lan')],
+    [100702, 'Trần Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A8', em('gv.lan2')],
+    [100703, 'Trần Thị Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A9', em('gv.lan3')]];
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const sau = { tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Lý Văn Sáu' };
+  const khoa = { tm: 100463, tg: 'Tổ KHCN', teachCol: 'tg', tn: 'Lê Thị Khoa' };
+  const to1 = { og: 'Tổ 1', obsCol: 'to1' };
+  const tihRows = [
+    // 0: gõ sai họ tên của chính mình (Phan → Phạm) + mã của đồng nghiệp cùng tên gọi → không ai (không đoán là đồng nghiệp)
+    tihRow(0, { oe: em('gv.lan'), om: 100702, ...to1, on: 'Phạm Thị Lan', ...ba }),
+    // 1: gửi hộ, họ tên gõ sai một chữ + mã đúng của người được ghi (cùng tên gọi với người gửi) → người được ghi
+    tihRow(1, { oe: em('gv.lan'), om: 100702, ...to1, on: 'Trầnn Thị Lan', ...ba }),
+    // 2: người gửi (thư ký) ghi họ tên khách có cùng tên gọi với GV dạy + mã của GV dạy → không ai (không tính cho người gửi)
+    tihRow(2, { oe: em('gv.nam'), om: 100136, ...to1, on: 'Vũ Minh Sáu', ...sau }),
+    // 3: ô người dự chép họ tên GV dạy → người gửi; ô đó không dùng làm nhãn (onx)
+    tihRow(3, { oe: em('gv.hai'), om: null, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    // 4: họ tên GV dạy gõ sai một chữ + mã GV dạy → như 3
+    tihRow(4, { oe: em('gv.hai'), om: 100136, ...to1, on: 'Lí Văn Sáu', ...sau }),
+    // 5: tài khoản chỉ có email, họ tên của mình + mã không của ai → của họ
+    tihRow(5, { oe: MOI, om: 999999, ...to1, on: 'Cô Giáo Mới', ...ba }),
+    // 6: … họ tên có dấu chỉ khác dấu thanh với một người trong DS (Sấu ≠ Sáu) → của họ (giữ dấu: không phải người trong DS)
+    tihRow(6, { oe: MOI, om: null, ...to1, on: 'Lý Văn Sấu', ...ba }),
+    // 7: … gõ không dấu, khớp đúng một người trong DS khi bỏ dấu → người đó (gửi hộ)
+    tihRow(7, { oe: MOI, om: null, ...to1, on: 'Ly Van Sau', ...ba }),
+    // 8, 9: dự tiết của Tổ KHCN – BGH và GV Tổ 1
+    tihRow(8, { oe: em('tvbgh.tih'), om: 100935, og: 'Ban Giám hiệu', obsCol: 'bgh', on: 'Võ Thị Thành', ...khoa }),
+    tihRow(9, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Phạm Văn Hai', ...khoa }),
+    // 10: ô người dự trống, người gửi ngoài DS → không ai (lý do: không xác định được người gửi)
+    tihRow(10, { oe: 'ai.do@ngoai.vn', om: null, ...to1, on: '', ...ba }),
+    // 11: gõ không dấu, khớp hai cách viết (Lan / Lân) → không ai (lý do: nhiều cách viết)
+    tihRow(11, { oe: em('gv.hai'), om: null, ...to1, on: 'Tran Thi Lan', ...ba }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows: [], roles: [[MOI, 'Giáo viên', 'Tiểu học', '', '']] });
+  const ids = S.tih.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === ids[i]);
+  const has = (local, rel, i) => S.relOf(local).includes(`${rel}:${ids[i]}`);
+
+  test('họ tên gõ sai + mã: chỉ tính cho người có mã khi họ tên gần giống người đó', () => {
+    assert.equal(L(0).op, '');
+    assert.ok(!has('gv.lan2', 'o', 0) && !has('gv.lan', 'o', 0), 'không tính cho đồng nghiệp có mã, cũng không cho người gửi');
+    assert.ok(has('gv.lan2', 'o', 1) && !has('gv.lan', 'o', 1), 'gửi hộ: tính cho người được ghi');
+    assert.equal(L(2).op, '');
+    assert.ok(!has('gv.nam', 'o', 2), 'người gửi không nhận phiếu ghi người khác');
+    assert.ok(has('gv.sau', 't', 2) && !has('gv.sau', 'to', 2), 'GV dạy không được tính đi dự tiết của mình');
+  });
+  test('ô người dự ghi GV dạy của tiết (đúng / gõ sai + mã GV dạy) → người gửi, ô đó không phải nhãn (onx)', () => {
+    for (const i of [3, 4]) {
+      assert.ok(has('gv.hai', 'o', i), `phiếu ${i}`);
+      assert.equal(L(i).op, L(9).op, `phiếu ${i}: người đi dự = Hai`);
+      assert.equal(L(i).onx, 1, `phiếu ${i}`);
+    }
+    assert.ok(!('onx' in L(1)) && !('onx' in L(9)), 'ô người dự ghi đúng người được tính → không có onx');
+    assert.equal(L(10).onx, 1, 'ô trống');
+    assert.ok(!('onx' in formRecord(L(3))), 'formRecord bỏ onx');
+    assert.equal(S.pRecs('gv.sau').find(r => r.id === ids[3])?.onx, 1, 'phạm vi cá nhân giữ onx');
+    assert.equal(S.pRecs('gv.sau').find(r => r.id === ids[3])?.opn, 'Phạm Văn Hai', 'opn: người được tính đi dự');
+  });
+  test('tài khoản chỉ có email: họ tên của mình (kể cả chỉ khác dấu thanh với người trong DS) → của họ; gõ không dấu khớp người trong DS → người đó', () => {
+    assert.ok(has(MOI, 'o', 5) && has(MOI, 'o', 6));
+    assert.ok(!has('gv.sau', 'o', 6));
+    assert.ok(has('gv.sau', 'o', 7) && !has(MOI, 'o', 7));
+  });
+  test('lý do phiếu không tính cho ai (dry-run)', () => {
+    const m = S.res.stats.match.tih;
+    assert.deepEqual(m.unmatchedWhy, { 'Phạm Thị Lan': { code: 1 }, 'Vũ Minh Sáu': { code: 1 }, 'Không rõ': { sender: 1 }, 'Tran Thi Lan': { spelling: 1 } });
+    assert.deepEqual(Object.keys(m.unmatchedObservers).sort(), Object.keys(m.unmatchedWhy).sort());
+  });
+  test('ident của phạm vi tổ chỉ gồm người ngoài tổ đã dự tiết CỦA TỔ ĐÓ', () => {
+    const ta = S.scope('T_tih_to-khcn'), t1 = S.scope('T_tih_to-1');
+    assert.ok(ta && t1);
+    assert.ok(S.recsOf('T_tih_to-khcn').some(r => r.id === ids[8]), 'tiết của Tổ KHCN');
+    const kThanh = L(8).op, kHai = L(9).op;
+    assert.ok(kThanh && kHai);
+    const byK = new Map((ta.doc.ident || []).map(x => [x.k, x]));
+    assert.deepEqual(byK.get(kThanh), { k: kThanh, name: 'Võ Thị Thành', group: TO_BGH });
+    assert.deepEqual(byK.get(kHai), { k: kHai, name: 'Phạm Văn Hai', group: 'Tổ 1' });
+    assert.ok(!(t1.doc.ident || []).some(x => x.k === kThanh), 'BGH chỉ dự tiết tổ khác → không có trong ident của Tổ 1');
+    assert.ok(!(t1.doc.ident || []).some(x => x.k === kHai), 'thành viên tổ không nằm trong ident');
+  });
+});
+
+describe('Hồi quy – người đi dự chỉ theo chính phiếu (cùng các ô → cùng kết quả dù ai gửi); ô ghi GV dạy; GV tự gửi; nhãn ngoài danh sách (ident, opn)', () => {
+  const OUT = 'ai.do@ngoai.vn';
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100701, 'Phan Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A7', em('gv.lan')],
+    [100702, 'Trần Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A8', em('gv.lan2')],
+    [100703, 'Trần Thị Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A9', em('gv.lan3')],
+    [100704, 'Đinh Văn Nghỉ', 'Tiểu học', 'Tổ 1', 'GVCN 1A10', em('gv.nghi')],
+    [100705, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A11', em('gv.trung1')],
+    [100706, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A12', em('gv.trung2')]];
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const sau = { tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Lý Văn Sáu' };
+  const to1 = { og: 'Tổ 1', obsCol: 'to1' };
+  const tihRows = [
+    // 0, 1: họ tên không có trong DS + mã của người cùng tên gọi mà họ tên khác hẳn; người gửi ngoài DS / biểu mẫu không thu email
+    tihRow(0, { oe: OUT, om: 100702, ...to1, on: 'Phạm Thị Lan', ...ba }),
+    tihRow(1, { oe: null, om: 100702, ...to1, on: 'Phạm Thị Lan', ...ba }),
+    // 2: gõ không dấu khớp hai cách viết (Lan / Lân) + mã của người gửi (không phải một trong hai)
+    tihRow(2, { oe: em('gv.lan'), om: 100701, ...to1, on: 'Tran Thi Lan', ...ba }),
+    // 3, 4: gửi hộ đồng nghiệp, họ tên gõ sai + mã của người gửi (3) – cùng các ô do người khác gửi (4)
+    tihRow(3, { oe: em('gv.lan'), om: 100701, ...to1, on: 'Trầnn Thị Lan', ...ba }),
+    tihRow(4, { oe: em('gv.hai'), om: 100701, ...to1, on: 'Trầnn Thị Lan', ...ba }),
+    // 5: khách mời cùng tên gọi + mã của người gửi
+    tihRow(5, { oe: em('gv.lan'), om: 100701, ...to1, on: 'Nguyễn Văn Lan', ...ba }),
+    // 6–8: họ tên của chính người gửi gõ sai / ghi phần cuối + mã của mình
+    tihRow(6, { oe: em('gv.lan'), om: 100701, ...to1, on: 'Phann Thị Lan', ...ba }),
+    tihRow(7, { oe: em('gv.lan'), om: 100701, ...to1, on: 'Thị Lan', ...ba }),
+    tihRow(8, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Phạm Văn Hà', ...ba }),
+    // 9, 10: một họ tên chép sang cả hai ô, GV dạy ghép theo mã là người khác cùng tổ (Sáu): người gửi ngoài DS (9) / trong DS (10)
+    tihRow(9, { oe: OUT, om: null, ...to1, on: 'Phạm Văn Hai', tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    tihRow(10, { oe: em('gv.ba'), om: null, ...to1, on: 'Phạm Văn Hai', tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 11, 12: GV tự gửi phiếu tiết của mình – ô trống / ghi chính mình + mã của mình
+    tihRow(11, { oe: em('gv.sau'), om: null, ...to1, on: '', ...sau }),
+    tihRow(12, { oe: em('gv.sau'), om: 100136, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    // 13: ô người dự ghi GV dạy, ô GV dạy viết khác (mã GV dạy đúng), người gửi ngoài DS, mã người dự của Nguyễn Thị Một
+    tihRow(13, { oe: OUT, om: 100130, ...to1, on: 'Lý Văn Sáu', tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Lý Vn Sáu' }),
+    // 14: BGH chỉ có trong DS THCS (Liên cấp) tự gửi phiếu Tiểu học, ô người dự chép họ tên GV dạy
+    tihRow(14, { oe: em('chuyen.gia'), om: null, og: 'Ban Giám hiệu', obsCol: 'bgh', on: 'Lý Văn Sáu', ...sau }),
+    // 15, 16: gửi hộ GV chỉ có trong DS THCS – có mã (15) / không mã (16)
+    tihRow(15, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Thị Ánh', ...ba }),
+    tihRow(16, { oe: em('gv.hai'), om: null, ...to1, on: 'Đỗ Thị Ánh', ...ba }),
+    // 17: GV đã nghỉ việc tự gửi, ô người dự trống
+    tihRow(17, { oe: em('gv.nghi'), om: null, ...to1, on: '', ...sau }),
+    // 18: Hai dự tiết của Sáu, ô người dự chép họ tên Sáu; 19: Hai ghi đúng họ tên mình
+    tihRow(18, { oe: em('gv.hai'), om: null, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    tihRow(19, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Phạm Văn Hai', ...sau }),
+    // 20: GV dạy không có trong DS, ô người dự chép họ tên GV dạy kiểu không dấu → người gửi (onx)
+    tihRow(20, { oe: em('gv.hai'), om: null, ...to1, on: 'Nguoi Moi Toanh', tm: 109999, tg: 'Tổ 1', teachCol: 'to1', tn: 'Người Mới Toanh' }),
+    // 21–23: hai người trùng họ tên: một trong hai tự gửi, không mã (21); người khác gửi, không mã (22); người kia gửi hộ kèm mã (23)
+    tihRow(21, { oe: em('gv.trung1'), om: null, ...to1, on: 'Hà Thị Trùng', ...ba }),
+    tihRow(22, { oe: em('gv.hai'), om: null, ...to1, on: 'Hà Thị Trùng', ...ba }),
+    tihRow(23, { oe: em('gv.trung2'), om: 100705, ...to1, on: 'Hà Thị Trùng', ...ba }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows: [], status: { tih: { 'Đinh Văn Nghỉ': 'Nghỉ việc' } } });
+  const ids = S.tih.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === ids[i]);
+  const has = (local, rel, i) => S.relOf(local).includes(`${rel}:${ids[i]}`);
+  const P = (local, i) => S.pRecs(local).find(r => r.id === ids[i]);
+  const kHai = () => L(19).op, kLan = () => L(6).op;
+
+  test('mã của người khác + họ tên không gần giống người đó → không ai, dù người gửi ngoài DS hay biểu mẫu không thu email', () => {
+    for (const i of [0, 1]) {
+      assert.equal(L(i).op, '', `phiếu ${i}`);
+      assert.ok(!has('gv.lan2', 'o', i), `phiếu ${i}: không tính cho người có mã`);
+    }
+  });
+  test('cùng các ô → cùng kết quả dù ai gửi: họ tên gõ sai / khách mời + mã của người gửi → không ai', () => {
+    for (const i of [2, 3, 4, 5]) assert.equal(L(i).op, '', `phiếu ${i}`);
+    for (const i of [2, 3, 5]) assert.ok(!has('gv.lan', 'o', i), `phiếu ${i}: không tính cho người gửi`);
+    assert.ok(!has('gv.lan2', 'o', 3) && !has('gv.lan2', 'o', 4) && !has('gv.lan3', 'o', 2));
+    assert.equal(L(3).om, '', 'mã của người gửi không hiển thị như mã người đi dự');
+    assert.equal(L(3).omf, '100701');
+  });
+  test('họ tên của chính người gửi gõ sai ≤ 2 ký tự / ghi phần cuối + mã của mình → người gửi', () => {
+    for (const i of [6, 7]) { assert.ok(has('gv.lan', 'o', i), `phiếu ${i}`); assert.equal(L(i).op, kLan()); }
+    assert.ok(has('gv.hai', 'o', 8));
+    assert.equal(L(8).op, kHai());
+  });
+  test('một họ tên chép sang cả hai ô: người gửi trong DS → người gửi; ngoài DS → không ai (không dùng họ tên đó)', () => {
+    assert.equal(L(9).op, '');
+    assert.equal(L(9).onx, 1);
+    assert.ok(!has('gv.hai', 'o', 9), 'không tính cho người mang họ tên ở ô người dự');
+    assert.ok(has('gv.ba', 'o', 10) && !has('gv.hai', 'o', 10));
+    assert.equal(L(10).onx, 1);
+  });
+  test('ô người dự ghi GV dạy (ô GV dạy viết khác), không xác định được người gửi → người có mã ở ô mã người dự', () => {
+    assert.ok(has('totruong1', 'o', 13));
+    assert.equal(L(13).onx, 1);
+    assert.ok(!has('gv.sau', 'o', 13) && !has('gv.sau', 'to', 13));
+  });
+  test('ô người dự chép họ tên GV dạy (không có trong DS) kiểu không dấu → người gửi, onx', () => {
+    assert.ok(has('gv.hai', 'o', 20));
+    assert.equal(L(20).onx, 1);
+    assert.equal(L(20).op, kHai());
+  });
+  test('hai người trùng họ tên, không ghi mã: người gửi là một trong hai → người gửi; người khác gửi → không ai trong bảng; có mã → người có mã', () => {
+    assert.ok(has('gv.trung1', 'o', 21) && !has('gv.trung2', 'o', 21));
+    assert.equal(L(22).op, '');
+    assert.ok(!has('gv.trung1', 'o', 22) && !has('gv.trung2', 'o', 22) && !has('gv.hai', 'o', 22));
+    assert.deepEqual(S.res.stats.match.tih.sharedObservers, { 'Hà Thị Trùng': 1 });
+    assert.ok(has('gv.trung1', 'o', 23) && !has('gv.trung2', 'o', 23));
+    assert.equal(L(21).op, L(23).op);
+  });
+  test('họ tên chỉ có trong DS cấp khác: có mã → người đó; không mã → không ai', () => {
+    assert.ok(has('gv.anh', 'o', 15) && !has('gv.hai', 'o', 15));
+    assert.equal(L(16).op, '');
+    assert.ok(!has('gv.anh', 'o', 16) && !has('gv.hai', 'o', 16));
+  });
+  test('lý do phiếu không tính cho ai (dry-run): own khi GV dạy tự gửi phiếu tiết của mình', () => {
+    const m = S.res.stats.match.tih;
+    assert.deepEqual(m.unmatchedWhy, {
+      'Phạm Thị Lan': { code: 2 }, 'Tran Thi Lan': { spelling: 1 }, 'Trầnn Thị Lan': { code: 2 }, 'Nguyễn Văn Lan': { code: 1 },
+      'Phạm Văn Hai': { teacher: 1 }, 'Không rõ': { own: 1 }, 'Lý Văn Sáu': { own: 1 }, 'Đỗ Thị Ánh': { level: 1 },
+    });
+    assert.ok(!has('gv.sau', 'o', 11) && !has('gv.sau', 'o', 12) && !has('gv.sau', 'to', 12));
+  });
+  test('dữ liệu cấp: ident có họ tên theo DS của người đi dự ngoài danh sách cấp (BGH cấp khác, GV cấp khác, người đã nghỉ)', () => {
+    const doc = S.scope('L_tih').doc, inList = new Set([...doc.staff, ...doc.bgh].map(x => x.k));
+    const byK = new Map((doc.ident || []).map(x => [x.k, x]));
+    assert.equal(byK.get(L(14).op)?.name, 'Nguyễn Chuyên Gia');
+    assert.equal(byK.get(L(15).op)?.name, 'Đỗ Thị Ánh');
+    assert.equal(byK.get(L(17).op)?.name, 'Đinh Văn Nghỉ');
+    assert.equal(L(17).onx, 1);
+    assert.ok(!inList.has(L(17).op), 'người đã nghỉ không có trong danh sách độ phủ');
+    assert.ok((doc.ident || []).every(x => !inList.has(x.k)), 'ident chỉ gồm người ngoài danh sách cấp');
+    assert.ok(!byK.has(kHai()), 'GV trong danh sách cấp không lặp lại ở ident');
+    assert.ok(has('chuyen.gia', 'o', 14));
+  });
+  test('dữ liệu tổ: ident có cả người đi dự ở cấp khác / đã nghỉ (họ tên theo DS, không có tổ)', () => {
+    const t1 = S.scope('T_tih_to-1');
+    assert.ok(t1);
+    const byK = new Map((t1.doc.ident || []).map(x => [x.k, x]));
+    assert.deepEqual(byK.get(L(14).op), { k: L(14).op, name: 'Nguyễn Chuyên Gia' });
+    assert.deepEqual(byK.get(L(15).op), { k: L(15).op, name: 'Đỗ Thị Ánh' });
+    assert.deepEqual(byK.get(L(17).op), { k: L(17).op, name: 'Đinh Văn Nghỉ' });
+    assert.ok(!byK.has(kHai()), 'thành viên tổ không nằm trong ident');
+  });
+  test('phạm vi cá nhân: giữ onx; opn = họ tên theo DS của người được tính đi dự khi ô người dự không cho biết / ghi khác', () => {
+    const t18 = P('gv.sau', 18), o18 = P('gv.hai', 18), t19 = P('gv.sau', 19), t14 = P('gv.sau', 14), o14 = P('chuyen.gia', 14);
+    assert.equal(t18.rel, 't'); assert.equal(t18.onx, 1); assert.equal(t18.opn, 'Phạm Văn Hai');
+    assert.equal(o18.rel, 'o'); assert.equal(o18.opn, 'Phạm Văn Hai');
+    assert.ok(!('opn' in t19) && !('onx' in t19), 'ô ghi đúng họ tên → không cần opn');
+    assert.equal(t14.opn, 'Nguyễn Chuyên Gia');
+    assert.equal(o14.opn, 'Nguyễn Chuyên Gia');
+    assert.equal(P('gv.lan', 7).opn, 'Phan Thị Lan', 'ghi phần cuối họ tên → opn họ tên đầy đủ');
+    const t9 = P('gv.sau', 9);
+    assert.ok(t9 && t9.onx === 1 && !('opn' in t9), 'không ai được tính → không có opn');
+    for (const p of S.res.people) for (const r of S.recsOf(`P_${p.key}`)) assert.ok(!('op' in r) && !('tp' in r), 'không lộ khóa nhân thân');
+    assert.ok(!('opn' in formRecord({ ...t18 })) && !('onx' in formRecord({ ...t18 })), 'formRecord bỏ onx / opn');
+  });
+});
+
+describe('Hồi quy – người đi dự: trùng họ tên khác cấp + mã, không dấu khớp cả GV dạy, GV tự gửi + mã người khác, họ tên gần hơn, mã dùng chung, họ tên theo DS từng cấp', () => {
+  const OUT = 'ai.do@ngoai.vn';
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100801, 'Nguyễn Thị Hà', 'Tiểu học', 'Tổ 1', 'GVCN 1A13', em('gv.ha')],
+    [100802, 'Nguyễn Thị Hải', 'Tiểu học', 'Tổ 1', 'GVCN 1A14', em('gv.hai2')],
+    [100803, 'Trần Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A8', em('gv.lan2')],
+    [100804, 'Trần Thị Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A9', em('gv.lan3')],
+    [100805, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A11', em('gv.trung1')],
+    [100806, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A12', em('gv.trung2')],
+    // BGH đã nghỉ có hai dòng (cùng mã + email), dòng sau viết khác → bghOff theo dòng đại diện (dòng sau)
+    [101177, 'Lê Thị Đã Nghỉ', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Phó Hiệu Trưởng TiH', em('danghi'), '', 'Nghỉ việc từ ngày 6/9/2025']];
+  const thcsStaff = [...THCS_STAFF_ROWS.map(r => (r[0] === 100084 ? [r[0], 'Mai Thị Liên Hoa', ...r.slice(2)] : r)), // Liên cấp: họ tên khác ở DS THCS
+    [101901, 'Nguyễn Thị Thu', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thu.toan')],
+    [101902, 'Nguyễn Thị Thư', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên Ngữ văn', em('thu.van')],
+    [101016, 'Tạ Trí Cao', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('caott')],
+    [101016, 'Kiều Tùng Lâm', 'THCS', 'Tổ KHCN THCS', 'Giáo viên Lý', em('lamkt')]];
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const sau = { tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Lý Văn Sáu' };
+  const ttvT = { tm: 100555, tg: 'Tổ 2', teachCol: 'to1', tn: 'Trùng Tên Văn' }; // GV dạy: “Trùng Tên Văn” Tiểu học
+  const to1 = { og: 'Tổ 1', obsCol: 'to1' };
+  const ttv = { og: 'Tổ Tiếng Anh', obsCol: 'ta', on: 'Trùng Tên Văn', om: 200555 }; // mã của “Trùng Tên Văn” THCS
+  const tihRows = [
+    // 0–2: người dự trùng họ tên với một GV Tiểu học, ghi mã của người THCS: đồng nghiệp gửi (0), người trùng tên TiH gửi (1), ngoài DS (2)
+    tihRow(0, { oe: em('gv.hai'), ...ttv, ...ba }),
+    tihRow(1, { oe: em('trung.ten.tih'), ...ttv, ...ba }),
+    tihRow(2, { oe: OUT, ...ttv, ...ba }),
+    // 3, 4: GV dạy là “Trùng Tên Văn” Tiểu học, ô người dự cùng họ tên: mã của người THCS (3) / mã của chính GV dạy (4)
+    tihRow(3, { oe: em('gv.hai'), og: 'Tổ 1', obsCol: 'to1', on: 'Trùng Tên Văn', om: 200555, ...ttvT }),
+    tihRow(4, { oe: em('gv.hai'), og: 'Tổ 1', obsCol: 'to1', on: 'Trùng Tên Văn', om: 100555, ...ttvT }),
+    // 5, 6: GV tự gửi phiếu tiết của mình, ô ghi chính mình + mã của người khác (Năm) / mã gõ nhầm của đồng nghiệp cùng tổ (Ba)
+    tihRow(5, { oe: em('gv.sau'), om: 100893, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    tihRow(6, { oe: em('gv.sau'), om: 100132, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    // 7: cùng các ô như 5, người gửi ngoài DS → người có mã (không xác định được người gửi)
+    tihRow(7, { oe: OUT, om: 100893, ...to1, on: 'Lý Văn Sáu', ...sau }),
+    // 8, 9: gửi hộ, họ tên đồng nghiệp gõ sai (gần đồng nghiệp hơn người gửi) + mã của người gửi
+    tihRow(8, { oe: em('gv.ha'), om: 100801, ...to1, on: 'Ngyễn Thị Hải', ...ba }),
+    tihRow(9, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Trầnn Thị Lân', ...ba }),
+    // 10, 11: chính người gửi gõ sai họ tên mình + mã của mình
+    tihRow(10, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Trầnn Thị Lan', ...ba }),
+    tihRow(11, { oe: em('gv.ha'), om: 100801, ...to1, on: 'Ngyễn Thị Hà', ...ba }),
+    // 12–15: Hai dự tiết của Sáu: sai dấu thanh + mã (12), không dấu (13), chữ thường (14), đúng họ tên (15)
+    tihRow(12, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Phạm Văn Hải', ...sau }),
+    tihRow(13, { oe: em('gv.hai'), om: null, ...to1, on: 'Pham Van Hai', ...sau }),
+    tihRow(14, { oe: em('gv.hai'), om: null, ...to1, on: 'phạm văn hai', ...sau }),
+    tihRow(15, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Phạm Văn Hai', ...sau }),
+    // 16: BGH đã nghỉ dự tiết của Hai, ô người dự trống
+    tihRow(16, { oe: em('danghi'), om: null, og: 'Ban Giám hiệu', obsCol: 'bgh', on: '', tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }),
+    // 17: hai người trùng họ tên chỉ có trong DS THCS, một người gửi phiếu Tiểu học kèm mã của người kia
+    tihRow(17, { oe: em('lananh2'), om: 100657, ...to1, on: 'Ninh Thị Lan Anh', ...ba }),
+    // 18: GV liên cấp dự tiết Tiểu học, ghi đúng họ tên theo DS Tiểu học
+    tihRow(18, { oe: em('lien.cap'), om: 100084, ...to1, on: 'Mai Thị Liên', ...ba }),
+    // 19: họ tên GV dạy (Hải) gõ sai – gần GV dạy hơn người gửi – kèm mã của người gửi → như ô ghi GV dạy: người gửi
+    tihRow(19, { oe: em('gv.ha'), om: 100801, ...to1, on: 'Ngyễn Thị Hải', tm: 100802, tg: 'Tổ 1', teachCol: 'to1', tn: 'Nguyễn Thị Hải' }),
+    // 20: người gửi có người trùng họ tên, gõ sai họ tên mình + mã của mình → người gửi (người trùng tên không “gần hơn”)
+    tihRow(20, { oe: em('gv.trung1'), om: 100805, ...to1, on: 'Hà Thị Trùngg', ...ba }),
+    // 21: một họ tên chỉ có ở DS THCS chép sang cả hai ô (GV dạy không ghép được) + mã của người đó → ô ghi GV dạy: người gửi
+    tihRow(21, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Thị Ánh', tm: null, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ánh' }),
+  ];
+  const thu = { tm: 101902, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Nguyễn Thị Thư' };
+  const anh = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+  const toan = { og: 'Tổ Toán', obsCol: 'toan' };
+  const thcsRows = [
+    // 0–5: GV dạy Thư, ô người dự gõ không dấu / sai dấu khớp cả Thư lẫn Thu
+    thcsRow(0, { oe: em('totruong.van'), om: 101901, ...toan, on: 'Nguyen Thi Thu', ...thu }),
+    thcsRow(1, { oe: 'ai.do@gmail.com', om: 101901, ...toan, on: 'Nguyen Thi Thu', ...thu }),
+    thcsRow(2, { oe: em('totruong.van'), om: null, ...toan, on: 'Nguyen Thi Thu', ...thu }),
+    thcsRow(3, { oe: em('totruong.van'), om: 101901, ...toan, on: 'Nguyễn Thị Thũ', ...thu }),
+    thcsRow(4, { oe: 'ai.do@gmail.com', om: 100131, ...toan, on: 'Nguyen Thi Thu', ...thu }),
+    thcsRow(5, { oe: em('totruong.van'), om: 101902, ...toan, on: 'Nguyen Thi Thu', ...thu }),
+    // 6: ô người dự trống + mã dùng chung (Cao – Lâm), người gửi là Cao
+    thcsRow(6, { oe: em('caott'), om: 101016, ...toan, on: '', ...anh }),
+    // 7: GV liên cấp dự tiết THCS, ghi đúng họ tên theo DS THCS
+    thcsRow(7, { oe: em('lien.cap'), om: 100084, ...toan, on: 'Mai Thị Liên Hoa', ...anh }),
+  ];
+  const S = scenario({ tihStaff, thcsStaff, tihRows, thcsRows });
+  const tid = S.tih.records.map(r => r.id), cid = S.thcs.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === tid[i]);
+  const C = i => S.recsOf('L_thcs').find(r => r.id === cid[i]);
+  const hasT = (local, rel, i) => S.relOf(local).includes(`${rel}:${tid[i]}`);
+  const hasC = (local, rel, i) => S.relOf(local).includes(`${rel}:${cid[i]}`);
+  const P = (local, id) => S.pRecs(local).find(r => r.id === id);
+  const kOf = local => S.res.humans.find(h => h.emails.has(em(local))).hid;
+
+  test('trùng họ tên khác cấp: ô mã là mã của người cấp khác → người đó, dù ai gửi (kể cả người trùng họ tên cấp của phiếu)', () => {
+    for (const i of [0, 1, 2]) {
+      assert.equal(L(i).op, kOf('trung.ten.thcs'), `phiếu ${i}`);
+      assert.ok(hasT('trung.ten.thcs', 'o', i) && !hasT('trung.ten.tih', 'o', i) && !hasT('gv.hai', 'o', i), `phiếu ${i}: “Của tôi”`);
+      assert.equal(L(i).og, 'Tổ Tiếng Anh', `phiếu ${i}: không đổi tổ người dự theo người trùng tên Tiểu học`);
+      assert.equal(L(i).om, '200555', `phiếu ${i}: mã người dự là mã của người được tính`);
+    }
+    const tt = S.scope('L_tih').doc.staff.find(s => s.name === 'Trùng Tên Văn').k;
+    assert.ok(!(tt in (S.scope('L_tih').doc.obsDays || {})), 'người trùng tên Tiểu học không được tính đã đi dự');
+    assert.equal(L(17).op, kOf('lananh1'), 'trùng họ tên chỉ có ở DS THCS: mã quyết định, không theo người gửi trùng tên');
+  });
+  test('GV dạy trùng họ tên với người cấp khác: ô người dự cùng họ tên + mã người kia → người kia; + mã GV dạy → ô ghi GV dạy (người gửi)', () => {
+    assert.equal(L(3).op, kOf('trung.ten.thcs'));
+    assert.ok(!L(3).onx);
+    assert.equal(L(4).op, kOf('gv.hai'));
+    assert.equal(L(4).onx, 1);
+  });
+  test('GV tự gửi phiếu tiết của mình, ô ghi chính mình + mã của người khác → không ai (người có mã không nhận phiếu)', () => {
+    for (const i of [5, 6]) {
+      assert.equal(L(i).op, '', `phiếu ${i}`);
+      assert.equal(L(i).onx, 1);
+    }
+    assert.ok(!hasT('gv.nam', 'o', 5) && !hasT('gv.ba', 'o', 6) && !hasT('gv.sau', 'o', 5) && !hasT('gv.sau', 'to', 6));
+    assert.equal(L(7).op, kOf('gv.nam'), 'người gửi ngoài DS → người có mã ở ô mã');
+    assert.ok(hasT('gv.nam', 'o', 7));
+  });
+  test('họ tên gõ sai gần đồng nghiệp hơn người gửi + mã của người gửi → không ai; gõ sai họ tên của chính mình → người gửi', () => {
+    assert.equal(L(8).op, '');
+    assert.equal(L(9).op, '');
+    assert.ok(!hasT('gv.ha', 'o', 8) && !hasT('gv.hai2', 'o', 8) && !hasT('gv.lan2', 'o', 9) && !hasT('gv.lan3', 'o', 9));
+    assert.equal(L(10).op, kOf('gv.lan2'));
+    assert.equal(L(11).op, kOf('gv.ha'));
+    assert.equal(L(19).op, kOf('gv.ha'), 'gần họ tên GV dạy hơn (GV dạy không bao giờ là người dự) → người gửi');
+    assert.equal(L(20).op, kOf('gv.trung1'), 'người trùng họ tên cách đều → vẫn là người gửi (mã của người gửi)');
+  });
+  test('một họ tên chỉ có ở DS cấp khác chép sang cả hai ô (GV dạy không ghép được) + mã người đó → ô ghi GV dạy: người gửi', () => {
+    assert.equal(L(21).op, kOf('gv.hai'));
+    assert.equal(L(21).onx, 1);
+    assert.ok(!hasT('gv.anh', 'o', 21));
+  });
+  test('không dấu / sai dấu khớp cả GV dạy (Thư) lẫn Thu: theo quy tắc nhiều cách viết – cùng các ô → cùng kết quả dù ai gửi', () => {
+    const kThu = kOf('thu.toan');
+    for (const i of [0, 1, 3]) assert.equal(C(i).op, kThu, `phiếu ${i}`);
+    assert.equal(C(0).og, 'Tổ Toán', 'tổ người dự theo Thu, không theo người gửi');
+    assert.ok(!C(0).onx && hasC('thu.toan', 'o', 0) && !hasC('totruong.van', 'o', 0));
+    assert.equal(C(2).op, '', 'không mã, người gửi không phải một trong số đó → không ai');
+    assert.equal(C(4).op, '', 'mã của người không mang họ tên đó → không ai');
+    assert.equal(C(5).op, kOf('totruong.van'), 'mã GV dạy → ô ghi GV dạy → người gửi');
+    assert.equal(C(5).onx, 1);
+  });
+  test('ô người dự trống + mã dùng chung có người gửi → người gửi (mã của chính người gửi)', () => {
+    assert.equal(C(6).op, kOf('caott'));
+    assert.ok(hasC('caott', 'o', 6) && !hasC('lamkt', 'o', 6));
+  });
+  test('phạm vi cá nhân: opn khi ô người dự không ghi đúng y họ tên theo DS (sai dấu, không dấu, chữ thường); đúng y → không opn', () => {
+    for (const i of [12, 13, 14]) {
+      assert.equal(L(i).op, kOf('gv.hai'), `phiếu ${i}`);
+      assert.equal(P('gv.sau', tid[i]).opn, 'Phạm Văn Hai', `phiếu ${i}: “Của tôi” của GV dạy`);
+    }
+    assert.ok(!('opn' in P('gv.sau', tid[15])));
+  });
+  test('họ tên theo DS từng cấp: GV liên cấp ghi đúng họ tên ở DS cấp của phiếu → không opn; BGH đã nghỉ theo bghOff (không lặp ở ident)', () => {
+    assert.equal(C(7).op, kOf('lien.cap'));
+    assert.ok(!('opn' in P('gv.anh', cid[7])), 'THCS: “Mai Thị Liên Hoa” đúng y DS THCS');
+    assert.ok(!('opn' in P('gv.ba', tid[18])), 'Tiểu học: “Mai Thị Liên” đúng y DS Tiểu học');
+    assert.equal(S.scope('L_thcs').doc.staff.find(s => s.k === kOf('lien.cap'))?.name, 'Mai Thị Liên Hoa');
+    const d = S.scope('L_tih').doc, k = L(16).op, off = (d.bghOff || []).find(b => b.k === k);
+    assert.equal(k, kOf('danghi'));
+    assert.equal(off?.name, 'Lê Thị Đã Nghỉ');
+    assert.ok(!(d.ident || []).some(x => x.k === k), 'BGH đã nghỉ có trong bghOff → không lặp lại ở ident');
+    const t1 = new Map((S.scope('T_tih_to-1').doc.ident || []).map(x => [x.k, x.name]));
+    assert.equal(t1.get(k), off.name, 'phạm vi tổ: cùng họ tên với bghOff của dữ liệu cấp');
+    assert.equal(P('gv.hai', tid[16]).opn, off.name, '“Của tôi” của GV dạy: cùng họ tên');
+  });
+  test('lý do phiếu không tính cho ai (dry-run)', () => {
+    assert.deepEqual(S.res.stats.match.tih.unmatchedWhy, { 'Lý Văn Sáu': { own: 2 }, 'Ngyễn Thị Hải': { code: 1 }, 'Trầnn Thị Lân': { code: 1 } });
+    assert.deepEqual(S.res.stats.match.thcs.unmatchedWhy, { 'Nguyen Thi Thu': { spelling: 2 } });
+  });
+});
+
+describe('Hồi quy – người đi dự: chép họ tên GV dạy chưa ghép được / GV dạy cấp khác, ghi tắt họ tên đồng nghiệp, mã dùng chung + gõ sai, lý do GV tự gửi', () => {
+  const OUT = 'ai.do@ngoai.vn';
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100803, 'Trần Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A8', em('gv.lan2')],
+    [100804, 'Trần Thị Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A9', em('gv.lan3')],
+    [100807, 'Võ Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A10', em('gv.lan4')],
+    [100808, 'Nguyễn Thị Hương', 'Tiểu học', 'Tổ 1', 'GVCN 1A11', em('gv.huong1')],
+    [100809, 'Lê Thị Hương', 'Tiểu học', 'Tổ 1', 'GVCN 1A12', em('gv.huong2')]];
+  const thcsStaff = [...THCS_STAFF_ROWS,
+    [101901, 'Nguyễn Thị Thu', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thu.toan')],
+    [101902, 'Nguyễn Thị Thư', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên Ngữ văn', em('thu.van')],
+    [101016, 'Tạ Trí Cao', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('caott')],
+    [101016, 'Kiều Tùng Lâm', 'THCS', 'Tổ KHCN THCS', 'Giáo viên Lý', em('lamkt')]];
+  const to1 = { og: 'Tổ 1', obsCol: 'to1' }, toan = { og: 'Tổ Toán', obsCol: 'toan' };
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const anhX = { tm: null, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ánh' }; // chỉ có trong DS THCS, không mã → GV dạy chưa ghép được
+  const anhC = { tm: 100081, tg: 'Tổ 1', teachCol: 'to1', tn: 'Cô Ánh' };   // ghép được nhờ mã (GV dạy ở DS cấp khác)
+  const anh = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+  const haiX = { tm: null, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Phạm Văn Hai' }; // chỉ có trong DS Tiểu học
+  const tihRows = [
+    // 0–5: tiết của “Đỗ Thị Ánh” (chưa ghép được) – ô người dự chép họ tên đó: đúng y (0), không dấu + mã của người ở ô GV dạy (1),
+    // không dấu không mã (2), sai dấu thanh + mã (3), không dấu + mã của người gửi (4), ghi tắt + mã của người ở ô GV dạy (5)
+    tihRow(0, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Thị Ánh', ...anhX }),
+    tihRow(1, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Do Thi Anh', ...anhX }),
+    tihRow(2, { oe: em('gv.hai'), om: null, ...to1, on: 'Do Thi Anh', ...anhX }),
+    tihRow(3, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Thị Anh', ...anhX }),
+    tihRow(4, { oe: em('gv.hai'), om: 100131, ...to1, on: 'Do Thi Anh', ...anhX }),
+    tihRow(5, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Ánh', ...anhX }),
+    // 6, 7: GV dạy ở DS cấp khác, ghép được nhờ mã (ô GV dạy viết khác) – ô người dự ghi họ tên GV dạy, không mã (6) / kèm mã GV dạy (7)
+    tihRow(6, { oe: em('gv.hai'), om: null, ...to1, on: 'Đỗ Thị Ánh', ...anhC }),
+    tihRow(7, { oe: em('gv.hai'), om: 100081, ...to1, on: 'Đỗ Thị Ánh', ...anhC }),
+    // 8–11: cô Lan gửi hộ cô Lân, ghi tắt họ tên cô Lân + mã của cô Lan (8–10); người khác gửi, cùng các ô như 9 (11)
+    tihRow(8, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Lân', ...ba }),
+    tihRow(9, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Thị Lân', ...ba }),
+    tihRow(10, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Trần Lân', ...ba }),
+    tihRow(11, { oe: em('gv.hai'), om: 100803, ...to1, on: 'Thị Lân', ...ba }),
+    // 12–15: ghi tắt họ tên của chính mình + mã của mình (DS có người cùng tên gọi) → người gửi
+    tihRow(12, { oe: em('gv.lan2'), om: 100803, ...to1, on: 'Lan', ...ba }),
+    tihRow(13, { oe: em('gv.lan3'), om: 100804, ...to1, on: 'Thị Lân', ...ba }),
+    tihRow(14, { oe: em('gv.huong1'), om: 100808, ...to1, on: 'Hương', ...ba }),
+    tihRow(15, { oe: em('gv.huong1'), om: 100808, ...to1, on: 'Nguyễn Hương', ...ba }),
+    // 16: người khác gửi hộ cô Lân, ghi tắt + mã của cô Lân → cô Lân
+    tihRow(16, { oe: em('gv.hai'), om: 100804, ...to1, on: 'Thị Lân', ...ba }),
+  ];
+  const thcsRows = [
+    // 0, 1: tiết của “Phạm Văn Hai” (chỉ có trong DS Tiểu học, chưa ghép được) – ô người dự chép không dấu, kèm mã của Hai (0) / không mã (1)
+    thcsRow(0, { oe: em('totruong.toan'), om: 100131, ...toan, on: 'Pham Van Hai', ...haiX }),
+    thcsRow(1, { oe: em('totruong.toan'), om: null, ...toan, on: 'Pham Van Hai', ...haiX }),
+    // 2–4: cô Thu gửi hộ cô Thư, ghi tắt + mã của cô Thu; 5: cô Thu ghi tắt họ tên mình
+    thcsRow(2, { oe: em('thu.toan'), om: 101901, ...toan, on: 'Thư', ...anh }),
+    thcsRow(3, { oe: em('thu.toan'), om: 101901, ...toan, on: 'Thị Thư', ...anh }),
+    thcsRow(4, { oe: em('thu.toan'), om: 101901, ...toan, on: 'Nguyễn Thư', ...anh }),
+    thcsRow(5, { oe: em('thu.toan'), om: 101901, ...toan, on: 'Thu', ...anh }),
+    // 6–8: họ tên gõ sai + mã dùng chung (chỉ một người có mã đó cùng tên gọi): chính người đó (6), người kia có mã (7), người khác (8) gửi
+    thcsRow(6, { oe: em('caott'), om: 101016, ...toan, on: 'Tạ Tríi Cao', ...anh }),
+    thcsRow(7, { oe: em('lamkt'), om: 101016, ...toan, on: 'Tạ Tríi Cao', ...anh }),
+    thcsRow(8, { oe: em('totruong.toan'), om: 101016, ...toan, on: 'Tạ Tríi Cao', ...anh }),
+    // 9: GV tự gửi phiếu tiết của mình, ô người dự trống + mã của đồng nghiệp
+    thcsRow(9, { oe: em('gv.anh'), om: 101608, ...toan, on: '', ...anh }),
+  ];
+  const S = scenario({ tihStaff, thcsStaff, tihRows, thcsRows });
+  const tid = S.tih.records.map(r => r.id), cid = S.thcs.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === tid[i]);
+  const C = i => S.recsOf('L_thcs').find(r => r.id === cid[i]);
+  const kOf = local => S.res.humans.find(h => h.emails.has(em(local))).hid;
+
+  test('ô người dự chép họ tên GV dạy chưa ghép được (đúng y, không dấu, sai dấu thanh, ghi tắt + mã) → người gửi (onx); người ở ô GV dạy không được tính', () => {
+    for (const i of [0, 1, 2, 3, 4, 5]) {
+      assert.equal(L(i).tp, '', `Tiểu học, phiếu ${i}: GV dạy chưa ghép được`);
+      assert.equal(L(i).op, kOf('gv.hai'), `Tiểu học, phiếu ${i}`);
+      assert.equal(L(i).onx, 1, `Tiểu học, phiếu ${i}`);
+      assert.ok(!S.relOf('gv.anh').includes(`o:${tid[i]}`), `Tiểu học, phiếu ${i}: không nằm trong “Của tôi” của người ở ô GV dạy`);
+    }
+    for (const i of [0, 1]) {
+      assert.equal(C(i).op, kOf('totruong.toan'), `THCS, phiếu ${i}`);
+      assert.equal(C(i).onx, 1, `THCS, phiếu ${i}`);
+      assert.ok(!S.relOf('gv.hai').includes(`o:${cid[i]}`), `THCS, phiếu ${i}`);
+    }
+  });
+  test('GV dạy ở DS cấp khác ghép được nhờ mã, ô người dự ghi họ tên GV dạy (kể cả kèm mã GV dạy) → người gửi, không phải GV dạy', () => {
+    for (const i of [6, 7]) {
+      assert.equal(L(i).tp, kOf('gv.anh'), `phiếu ${i}: GV dạy ghép được`);
+      assert.equal(L(i).op, kOf('gv.hai'), `phiếu ${i}`);
+      assert.equal(L(i).onx, 1, `phiếu ${i}`);
+      assert.ok(S.relOf('gv.anh').includes(`t:${tid[i]}`) && !S.relOf('gv.anh').includes(`o:${tid[i]}`), `phiếu ${i}: “Của tôi” của GV dạy`);
+    }
+  });
+  test('ghi tắt họ tên đồng nghiệp (gần đồng nghiệp hơn khi so cả dấu) + mã của người gửi → không ai, không nằm trong “Của tôi” của người gửi', () => {
+    for (const i of [8, 9, 10, 11]) {
+      assert.equal(L(i).op, '', `Tiểu học, phiếu ${i}`);
+      assert.ok(!S.relOf('gv.lan2').includes(`o:${tid[i]}`) && !S.relOf('gv.lan3').includes(`o:${tid[i]}`), `Tiểu học, phiếu ${i}: “Của tôi”`);
+    }
+    for (const i of [2, 3, 4]) {
+      assert.equal(C(i).op, '', `THCS, phiếu ${i}`);
+      assert.ok(!S.relOf('thu.toan').includes(`o:${cid[i]}`), `THCS, phiếu ${i}: “Của tôi”`);
+    }
+  });
+  test('ghi tắt họ tên của chính mình + mã của mình → người gửi, kể cả khi DS có người cùng tên gọi; người khác gửi + mã đúng người → người đó', () => {
+    assert.equal(L(12).op, kOf('gv.lan2'));
+    assert.equal(L(13).op, kOf('gv.lan3'));
+    assert.equal(L(14).op, kOf('gv.huong1'));
+    assert.equal(L(15).op, kOf('gv.huong1'));
+    assert.equal(L(16).op, kOf('gv.lan3'));
+    assert.equal(C(5).op, kOf('thu.toan'));
+  });
+  test('họ tên gõ sai + mã dùng chung mà chỉ một người có mã đó cùng tên gọi → người đó, dù ai gửi', () => {
+    for (const i of [6, 7, 8]) assert.equal(C(i).op, kOf('caott'), `phiếu ${i}`);
+    assert.ok(!S.relOf('lamkt').some(x => x.startsWith('o:')));
+  });
+  test('GV tự gửi phiếu tiết của mình, ô người dự trống + mã của người khác → không ai, lý do “own” (như ghi chính mình)', () => {
+    assert.equal(C(9).op, '');
+    assert.equal(S.res.recKeys.get(S.thcs.records[9]).why, 'own');
+    assert.ok(!S.relOf('totruong.toan').includes(`o:${cid[9]}`));
+  });
+});
+
+describe('Hồi quy – một người có hai dòng DS đang làm việc (cùng mã + email, viết khác): họ tên người đi dự theo dòng đầu ở mọi phạm vi', () => {
+  const tihStaff = [...TIH_STAFF_ROWS, [100131, 'Phạm Văn Haii', 'Tiểu học', 'Tổ Ngoại ngữ Tiểu học', 'GV Tiếng Anh', em('gv.hai')]];
+  const tihRows = [
+    // 0: Hai dự Sáu, ô người dự ghi đúng y dòng đầu + mã; 1: Hai dự tiết Tổ Thể thao (Hai không thuộc tổ đó), ô người dự trống
+    tihRow(0, { oe: em('gv.hai'), om: 100131, og: 'Tổ 1', obsCol: 'to1', on: 'Phạm Văn Hai', tm: 100136, tg: 'Tổ 1', teachCol: 'to1', tn: 'Lý Văn Sáu' }),
+    tihRow(1, { oe: em('gv.hai'), om: 100131, og: 'Tổ 1', obsCol: 'to1', on: '', tm: 100617, tg: 'Tổ Thể thao', teachCol: 'to1', tn: 'Nguyễn Mạnh Thể' }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows: [] });
+  const tid = S.tih.records.map(r => r.id);
+  test('P_ (opn) và ident của phạm vi tổ dùng cùng họ tên với danh sách cấp (dòng đầu): không có ghi chú “ô người dự ghi khác” giả', () => {
+    const k = S.recsOf('L_tih').find(r => r.id === tid[0]).op;
+    const names = S.scope('L_tih').doc.staff.filter(x => x.k === k).map(x => x.name);
+    assert.deepEqual(names, ['Phạm Văn Hai', 'Phạm Văn Haii']);
+    const sau = S.pRecs('gv.sau').find(r => r.id === tid[0]);
+    assert.ok(sau && !('opn' in sau) && sau.on === 'Phạm Văn Hai');
+    assert.equal(S.pRecs('the.thao').find(r => r.id === tid[1])?.opn, 'Phạm Văn Hai');
+    assert.deepEqual(S.scope('T_tih_to-the-thao').doc.ident?.map(x => x.name), ['Phạm Văn Hai']);
+  });
+});
+
+describe('Hồi quy – người đi dự: ô GV dạy ghi hai người trùng họ tên (chưa biết ai dạy) + mã; GV dạy cấp khác trùng họ tên; ghi tắt không dấu họ tên của mình', () => {
+  const OUT = 'ai.do@ngoai.vn';
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100803, 'Trần Thị Lan', 'Tiểu học', 'Tổ 1', 'GVCN 1A8', em('gv.lan2')],
+    [100804, 'Trần Thị Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A9', em('gv.lan3')],
+    [100805, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A13', em('gv.trung1')],
+    [100806, 'Hà Thị Trùng', 'Tiểu học', 'Tổ 1', 'GVCN 1A14', em('gv.trung2')],
+    [100808, 'Nguyễn Thị Hường', 'Tiểu học', 'Tổ 1', 'GVCN 1A11', em('gv.huong1')],
+    [100809, 'Lê Thị Hương', 'Tiểu học', 'Tổ 1', 'GVCN 1A12', em('gv.huong2')]];
+  const to1 = { og: 'Tổ 1', obsCol: 'to1' }, toan = { og: 'Tổ Toán', obsCol: 'toan' };
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const trungX = { tm: null, tg: 'Tổ 1', teachCol: 'to1', tn: 'Hà Thị Trùng' };  // hai người trùng họ tên, không mã → chưa biết ai dạy
+  const trung1 = { tm: 100805, tg: 'Tổ 1', teachCol: 'to1', tn: 'Hà Thị Trùng' };
+  const lanAnhC = { tm: 101210, tg: 'Tổ 1', teachCol: 'to1', tn: 'Ninh Lan Anh' }; // GV THCS dạy tiết Tiểu học, ghép được nhờ mã
+  const lanAnhX = { tm: null, tg: 'Tổ 1', teachCol: 'to1', tn: 'Ninh Thị Lan Anh' }; // hai GV THCS trùng họ tên, không mã
+  const lanAnhT = { tm: null, tg: 'Tổ KHCN', teachCol: 'khcn', tn: 'Ninh Thị Lan Anh' };
+  const lanAnh1 = { tm: 100657, tg: 'Tổ KHCN', teachCol: 'khcn', tn: 'Ninh Thị Lan Anh' };
+  const tihRows = [
+    // 0–2: tiết của “Hà Thị Trùng” (hai cô trùng họ tên, chưa biết ai dạy) – ô người dự ghi tắt / gõ sai + mã của cô Trùng thứ hai
+    tihRow(0, { oe: em('gv.hai'), om: 100806, ...to1, on: 'Thị Trùng', ...trungX }),
+    tihRow(1, { oe: em('gv.hai'), om: 100806, ...to1, on: 'Hàa Thị Trùng', ...trungX }),
+    tihRow(2, { oe: em('gv.trung1'), om: 100806, ...to1, on: 'Thị Trùng', ...trungX }),
+    // 3: GV dạy là cô Trùng thứ nhất (có mã), ô người dự ghi tắt + mã của chính GV dạy → người gửi (ô ghi GV dạy); 4: + mã cô kia → cô kia
+    tihRow(3, { oe: em('gv.hai'), om: 100805, ...to1, on: 'Thị Trùng', ...trung1 }),
+    tihRow(4, { oe: em('gv.hai'), om: 100806, ...to1, on: 'Thị Trùng', ...trung1 }),
+    // 5, 6: GV dạy ở DS cấp khác (ghép nhờ mã) trùng họ tên với người được ghi ở ô người dự + mã người đó
+    tihRow(5, { oe: em('gv.hai'), om: 100657, ...to1, on: 'Ninh Thị Lan Anh', ...lanAnhC }),
+    tihRow(6, { oe: em('gv.hai'), om: 100657, ...to1, on: 'Ninh Thi Lan Anh', ...lanAnhC }),
+    // 7–9: ô GV dạy ghi hai GV THCS trùng họ tên (chưa ghép được) – ô người dự ghi tắt (7) / đúng y (8) + mã một cô; đúng y không mã (9)
+    tihRow(7, { oe: em('gv.hai'), om: 100657, ...to1, on: 'Lan Anh', ...lanAnhX }),
+    tihRow(8, { oe: em('gv.hai'), om: 100657, ...to1, on: 'Ninh Thị Lan Anh', ...lanAnhX }),
+    tihRow(9, { oe: em('gv.hai'), om: null, ...to1, on: 'Ninh Thị Lan Anh', ...lanAnhX }),
+    // 10–13: ghi tắt họ tên của chính mình, KHÔNG DẤU, + mã của mình (DS có người cùng tên gọi ít dấu hơn) → người gửi
+    tihRow(10, { oe: em('gv.huong1'), om: 100808, ...to1, on: 'Huong', ...ba }),
+    tihRow(11, { oe: em('gv.huong1'), om: 100808, ...to1, on: 'Thi Huong', ...ba }),
+    tihRow(12, { oe: em('gv.lan3'), om: 100804, ...to1, on: 'Thi Lan', ...ba }),
+    tihRow(13, { oe: em('gv.lan3'), om: 100804, ...to1, on: 'Tran Lan', ...ba }),
+    // 14: có dấu, đúng họ tên ghi tắt của đồng nghiệp (cô Lan) + mã của mình → không ai (như trước); 15: cô Hương ghi “Huong” → cô Hương
+    tihRow(14, { oe: em('gv.lan3'), om: 100804, ...to1, on: 'Thị Lan', ...ba }),
+    tihRow(15, { oe: em('gv.huong2'), om: 100809, ...to1, on: 'Huong', ...ba }),
+    // 16: không dấu nhưng đúng y tên gọi (không dấu) của cô Lan + mã của mình (cô Lân gửi hộ) → không ai;
+    // 17: tiết của cô Lân, tổ trưởng gửi hộ cô Lan, ô người dự “Lan” + nhầm mã GV dạy → không ai (không phải ô ghi GV dạy)
+    tihRow(16, { oe: em('gv.lan3'), om: 100804, ...to1, on: 'Lan', ...ba }),
+    tihRow(17, { oe: em('totruong1'), om: 100804, ...to1, on: 'Lan', tm: 100804, tg: 'Tổ 1', teachCol: 'to1', tn: 'Trần Thị Lân' }),
+  ];
+  const thcsRows = [
+    // 0–2: tiết của “Ninh Thị Lan Anh” (hai cô trùng họ tên, chưa biết ai dạy) – ô người dự ghi tắt + mã một cô, ai gửi cũng vậy
+    thcsRow(0, { oe: em('totruong.toan'), om: 100657, ...toan, on: 'Lan Anh', ...lanAnhT }),
+    thcsRow(1, { oe: em('lananh2'), om: 100657, ...toan, on: 'Ninh Lan Anh', ...lanAnhT }),
+    thcsRow(2, { oe: OUT, om: 101210, ...toan, on: 'Lan Anh', ...lanAnhT }),
+    // 3: GV dạy là cô Lan Anh thứ nhất (có mã), ô người dự ghi tắt + mã của GV dạy → người gửi (ô ghi GV dạy)
+    thcsRow(3, { oe: em('totruong.toan'), om: 100657, ...toan, on: 'Lan Anh', ...lanAnh1 }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows });
+  const tid = S.tih.records.map(r => r.id), cid = S.thcs.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === tid[i]);
+  const C = i => S.recsOf('L_thcs').find(r => r.id === cid[i]);
+  const kOf = local => S.res.humans.find(h => h.emails.has(em(local))).hid;
+
+  test('ô GV dạy ghi hai người trùng họ tên (chưa biết ai dạy), ô người dự ghi tắt / gõ sai họ tên đó + mã một người → người có mã, dù ai gửi', () => {
+    for (const i of [0, 1, 2]) {
+      assert.equal(L(i).tp, '', `Tiểu học, phiếu ${i}: GV dạy chưa ghép được`);
+      assert.equal(L(i).op, kOf('gv.trung2'), `Tiểu học, phiếu ${i}`);
+      assert.ok(!L(i).onx, `Tiểu học, phiếu ${i}`);
+      assert.ok(S.relOf('gv.trung2').includes(`o:${tid[i]}`), `Tiểu học, phiếu ${i}: “Của tôi” của người có mã`);
+    }
+    assert.ok(!S.relOf('gv.hai').some(x => [0, 1].some(i => x === `o:${tid[i]}`)), 'người gửi hộ không được tính');
+    assert.deepEqual([C(0).op, C(1).op, C(2).op], [kOf('lananh1'), kOf('lananh1'), kOf('lananh2')]);
+    for (const i of [0, 1, 2]) assert.ok(C(i).tp === '' && !C(i).onx, `THCS, phiếu ${i}`);
+  });
+  test('đã biết GV dạy (có mã): ô người dự ghi tắt + mã của chính GV dạy → người gửi (onx); + mã người trùng họ tên kia → người đó', () => {
+    assert.deepEqual([L(3).tp, L(3).op, L(3).onx], [kOf('gv.trung1'), kOf('gv.hai'), 1]);
+    assert.deepEqual([L(4).op, !L(4).onx], [kOf('gv.trung2'), true]);
+    assert.deepEqual([C(3).tp, C(3).op, C(3).onx], [kOf('lananh1'), kOf('totruong.toan'), 1]);
+  });
+  test('GV dạy ở DS cấp khác (ghép nhờ mã) trùng họ tên với người được ghi ở ô người dự + mã người đó → người đó, như ở cấp của họ', () => {
+    for (const i of [5, 6]) {
+      assert.equal(L(i).tp, kOf('lananh2'), `phiếu ${i}: GV dạy ghép được nhờ mã`);
+      assert.equal(L(i).op, kOf('lananh1'), `phiếu ${i}`);
+      assert.ok(!L(i).onx, `phiếu ${i}`);
+    }
+  });
+  test('ô GV dạy ghi hai người trùng họ tên ở DS cấp khác (chưa ghép được): ô người dự ghi họ tên đó + mã một người → người đó; không mã → người gửi (onx)', () => {
+    for (const i of [7, 8]) {
+      assert.equal(L(i).tp, '', `phiếu ${i}`);
+      assert.equal(L(i).op, kOf('lananh1'), `phiếu ${i}`);
+    }
+    assert.deepEqual([L(9).op, L(9).onx], [kOf('gv.hai'), 1]);
+  });
+  test('ghi tắt họ tên của chính mình KHÔNG DẤU + mã của mình → người gửi (không so dấu khi gõ không dấu); có dấu ghi đúng họ tên đồng nghiệp → không ai', () => {
+    assert.deepEqual([L(10).op, L(11).op], [kOf('gv.huong1'), kOf('gv.huong1')]);
+    assert.deepEqual([L(12).op, L(13).op], [kOf('gv.lan3'), kOf('gv.lan3')]);
+    assert.equal(L(14).op, '');
+    assert.ok(!S.relOf('gv.lan3').includes(`o:${tid[14]}`) && !S.relOf('gv.lan2').includes(`o:${tid[14]}`));
+    assert.equal(L(15).op, kOf('gv.huong2'));
+  });
+  test('gõ không dấu mà đúng y phần họ tên không dấu của đồng nghiệp (“Lan” – cô Lan, không phải cô Lân) + mã của mình / mã GV dạy → không ai', () => {
+    assert.deepEqual([L(16).op, S.res.recKeys.get(S.tih.records[16]).why], ['', 'code']);
+    assert.ok(!S.relOf('gv.lan3').includes(`o:${tid[16]}`));
+    assert.deepEqual([L(17).tp, L(17).op, !L(17).onx], [kOf('gv.lan3'), '', true]);
+    assert.ok(!S.relOf('totruong1').includes(`o:${tid[17]}`));
+  });
+});
+
+describe('Hồi quy – ghi tắt / gõ sai họ tên của chính mình + mã của mình: so với phần họ tên tương ứng, chỉ người có họ tên gần giống mới tranh', () => {
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100811, 'Hà Lâm', 'Tiểu học', 'Tổ 1', 'GVCN 1A16', em('gv.halam')],
+    [100812, 'Nguyễn Hà Lanh', 'Tiểu học', 'Tổ 1', 'GVCN 1A17', em('gv.halanh')],
+    [100813, 'Trần Văn Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A18', em('gv.vanlan')],
+    [100814, 'Nguyễn Trần Lân', 'Tiểu học', 'Tổ 1', 'GVCN 1A19', em('gv.tranlan')]];
+  const ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const tihRows = [
+    // 0: cô Hà Lâm gõ sai một ký tự họ tên mình (“Hà Lan”) + mã của mình; DS có “Nguyễn Hà Lanh” – phần cuối gần hơn khi so cả dấu
+    //    nhưng họ tên không gần giống “Hà Lan” (khác họ, khác tên gọi) → không tranh → người gửi
+    tihRow(0, { oe: em('gv.halam'), om: 100811, og: 'Tổ 1', obsCol: 'to1', on: 'Hà Lan', ...ba }),
+    // 1: thầy Trần Văn Lân ghi họ + tên gọi (“Trần Lân”) + mã của mình; DS có “Nguyễn Trần Lân” (phần cuối cũng là “Trần Lân”)
+    //    → bằng nhau (so họ + tên gọi với phần cuối) → người gửi
+    tihRow(1, { oe: em('gv.vanlan'), om: 100813, og: 'Tổ 1', obsCol: 'to1', on: 'Trần Lân', ...ba }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows: [] });
+  const tid = S.tih.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === tid[i]);
+  const kOf = local => S.res.humans.find(h => h.emails.has(em(local))).hid;
+  test('người có họ tên không gần giống không tranh; họ + tên gọi so với phần họ + tên gọi', () => {
+    assert.equal(L(0).op, kOf('gv.halam'));
+    assert.equal(L(1).op, kOf('gv.vanlan'));
+  });
+});
+
+describe('Hồi quy – danh sách BGH theo người (khóa nhân thân): trùng họ tên, đã nghỉ trùng họ tên, một người hai dòng BGH, người vừa ở BGH vừa có tổ', () => {
+  test('levelStaff: hai người trùng họ tên là hai thành viên; người đã nghỉ trùng họ tên vẫn vào bghOff; một người hai dòng BGH chỉ một lần', () => {
+    const r = levelStaff([
+      { ma: '1', name: 'Hà', to: TO_BGH, active: true, caps: [] },
+      { ma: '2', name: 'Hà', to: TO_BGH, active: true, caps: [] },
+      { ma: '3', name: 'Hà', to: TO_BGH, active: false, caps: [] },
+      { ma: '4', name: 'Kim', to: TO_BGH, active: true, caps: [] },
+      { ma: '4', name: 'Kim Anh', to: TO_BGH, active: true, caps: [] },
+    ], 'tih', x => x.to, x => 'h' + x.ma);
+    assert.deepEqual(r.bgh.map(b => `${b.name}:${b.k}`), ['Hà:h1', 'Hà:h2', 'Kim:h4']);
+    assert.deepEqual(r.bghOff.map(b => `${b.name}:${b.k}`), ['Hà:h3']);
+    // dòng đã nghỉ KHÔNG có khóa trùng họ tên với thành viên đang công tác (có khóa) → không đưa vào bghOff (dashboard ghép theo họ tên)
+    const r2 = levelStaff([
+      { ma: '1', name: 'Hà Thu', to: TO_BGH, active: true, caps: [] },
+      { ma: '2', name: 'Hà Thu', to: TO_BGH, active: false, caps: [] },
+    ], 'tih', x => x.to, x => (x.ma === '1' ? 'h1' : ''));
+    assert.deepEqual([r2.bgh.map(b => b.k), r2.bghOff], [['h1'], []]);
+  });
+  const tihStaff = [...TIH_STAFF_ROWS,
+    [100999, 'Trần Thị Phó', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Phó Hiệu trưởng', em('pho2.tih')],
+    [101300, 'Võ Thị Thành', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Phó Hiệu trưởng', em('thanh.cu'), '', 'Nghỉ việc từ ngày 1/6/2026'],
+    [100935, 'Võ Thị Kim Thành', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Thành viên BGH', em('tvbgh.tih')],
+    [100500, 'Phan Thị Lan', 'Tiểu học', 'Tổ 2', 'GVCN 2A5', em('lan.pht')],
+    [100500, 'Phan Thị Ngọc Lan', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Phó Hiệu trưởng', em('lan.pht')],
+    [100501, 'Đinh Thị Mai', 'Tiểu học', 'Tổ 1', 'GVCN 1A15', em('mai.pht')],
+    [100501, 'Đinh Thị Ngọc Mai', 'Tiểu học', 'Ban Giám hiệu Tiểu học', 'Phó Hiệu trưởng', em('mai.pht')]];
+  const bgh = { og: 'Ban Giám hiệu', obsCol: 'bgh' };
+  const hai = { tm: 100131, tg: 'Tổ 1', teachCol: 'to1', tn: 'Phạm Văn Hai' }, ba = { tm: 100132, tg: 'Tổ 1', teachCol: 'to1', tn: 'Đỗ Thị Ba' };
+  const tihRows = [
+    tihRow(0, { oe: em('pho2.tih'), om: 100999, ...bgh, on: 'Trần Thị Phó', ...hai }),
+    tihRow(1, { oe: em('pho.tih'), om: 100191, ...bgh, on: 'Trần Thị Phó', ...hai }),
+    tihRow(2, { oe: em('thanh.cu'), om: 101300, ...bgh, on: 'Võ Thị Thành', ...ba }),
+    tihRow(3, { oe: em('tvbgh.tih'), om: 100935, ...bgh, on: 'Võ Thị Kim Thành', ...ba }),
+    tihRow(4, { oe: em('lan.pht'), om: 100500, ...bgh, on: 'Phan Thị Ngọc Lan', ...hai }),
+    tihRow(5, { oe: em('mai.pht'), om: 100501, ...bgh, on: 'Đinh Thị Ngọc Mai', ...ba }),
+  ];
+  const S = scenario({ tihStaff, tihRows, thcsRows: [] });
+  const tid = S.tih.records.map(r => r.id);
+  const L = i => S.recsOf('L_tih').find(r => r.id === tid[i]);
+  const kOf = local => S.res.humans.find(h => h.emails.has(em(local))).hid;
+  const doc = S.scope('L_tih').doc;
+
+  test('L_: hai thành viên BGH trùng họ tên – mỗi người một dòng, phiếu của ai tính cho người đó', () => {
+    assert.deepEqual(doc.bgh.filter(b => b.name === 'Trần Thị Phó').map(b => b.k).sort(), [kOf('pho.tih'), kOf('pho2.tih')].sort());
+    assert.deepEqual([L(0).op, L(1).op], [kOf('pho2.tih'), kOf('pho.tih')]);
+    assert.ok(!(doc.ident || []).some(x => x.k === kOf('pho2.tih')), 'đã có trong danh sách BGH → không lặp ở ident');
+  });
+  test('L_: thành viên BGH đã nghỉ trùng họ tên với người đang công tác → vẫn trong bghOff (gắn nhãn đã nghỉ), phiếu của họ tính cho họ', () => {
+    const k = kOf('thanh.cu');
+    assert.equal(L(2).op, k);
+    assert.deepEqual(doc.bghOff.filter(b => b.k === k).map(b => [b.name, b.role]), [['Võ Thị Thành', 'Phó Hiệu trưởng']]);
+    assert.ok(!doc.bgh.some(b => b.k === k) && doc.bgh.some(b => b.k === kOf('tvbgh.tih')));
+    assert.ok(!(doc.ident || []).some(x => x.k === k));
+  });
+  test('L_: một người hai dòng BGH (cùng mã + email, viết khác) → một thành viên (dòng đầu)', () => {
+    const k = kOf('tvbgh.tih');
+    assert.deepEqual(doc.bgh.filter(b => b.k === k).map(b => b.name), ['Võ Thị Thành']);
+    assert.equal(L(3).op, k);
+  });
+  test('phạm vi tổ: người vừa ở BGH vừa có dòng độ phủ ở một tổ → họ tên + tổ theo dòng độ phủ, ghi bgh: 1 (thành viên tổ và ident); BGH thuần: tổ Ban Giám Hiệu', () => {
+    const T = S.scope('T_tih_to-1').doc;
+    const lan = kOf('lan.pht'), mai = kOf('mai.pht'), pho = kOf('pho.tih');
+    assert.deepEqual([L(4).op, L(5).op], [lan, mai]);
+    assert.deepEqual(T.ident.find(x => x.k === lan), { k: lan, name: 'Phan Thị Lan', group: 'Tổ 2', bgh: 1 });
+    assert.deepEqual(T.staff.filter(x => x.k === mai).map(x => [x.name, x.bgh]), [['Đinh Thị Mai', 1]]);
+    const p = T.ident.find(x => x.k === pho);
+    assert.ok(p && p.group === TO_BGH && !('bgh' in p));
+    assert.ok(!doc.staff.some(x => 'bgh' in x), 'dữ liệu cấp: danh sách độ phủ không ghi bgh (đã có danh sách BGH)');
+    assert.ok(T.staff.filter(x => x.k !== mai).every(x => !('bgh' in x)));
   });
 });
