@@ -227,9 +227,11 @@ export function staffTosOf(h, cap, hasEmail = r => !!r.email) {
  *    được danh sách độ phủ chỉ xếp vào Ban Giám Hiệu (bghListed – vd. chức danh “Phó Tổng hiệu trưởng” ở dòng Tổ Toán);
  *  • tổ ghi trên phiếu KHÔNG phải một trong các tổ đó → tổ của người đó (effectiveTo).
  * Người dự ghi “Ban Giám Hiệu” → giữ (lượt dự của BGH tính riêng).
- * Ghi vào recKeys: k.tg / k.og – CHỈ khi khác tổ ghi trên phiếu (phiếu gốc không bị sửa; dùng withKeys để lấy phiếu đã áp tổ).
+ * Ghi vào recKeys: k.tg / k.og – CHỈ khi khác tổ ghi trên phiếu (phiếu gốc không bị sửa; dùng withKeys để lấy phiếu đã áp tổ);
+ * k.obd – các nhân thân được tính “đã đi dự” nhờ phiếu, cho danh sách “GV chưa đi dự giờ” (obsDaysOf; xem creditOf bên dưới). Hai
+ * trường này chỉ dùng ở máy chủ: withKeys chỉ chép tp/op/tg/og vào phiếu.
  * @param {Human[]} humans
- * @param {Map<object,{tp:string, op:string, ops?:string[], tg?:string, og?:string}>} recKeys  matchRecords().recKeys
+ * @param {Map<object,{tp:string, op:string, ops?:string[], tg?:string, og?:string, obd?:string[]}>} recKeys  matchRecords().recKeys
  * @param {(row)=>boolean} [hasEmail]
  * @returns {{ count: Record<string, {tg:number, og:number}>, toOf: (hid:string, cap:string) => {own:string[], to:string, bgh:boolean} }}
  *   count: số phiếu đã đổi tổ GV dạy / tổ người dự, theo cấp;
@@ -239,7 +241,7 @@ export function staffTosOf(h, cap, hasEmail = r => !!r.email) {
  */
 export function applyStaffTos(humans, recKeys, hasEmail = r => !!r.email) {
   const byHid = new Map(humans.map(h => [h.hid, h]));
-  const { byName, folded } = makeMatcher(humans);
+  const { byName, folded, byMa } = makeMatcher(humans);
   // Ô người dự ghi chính người gửi phiếu h: họ tên của h (so khớp như bộ ghép – giữ dấu thanh: Thúy ≠ Thủy). Họ tên khớp NGƯỜI KHÁC →
   // không phải tự dự, kể cả khi mã là của h (thói quen gõ mã của mình khi gửi hộ) – không xác định được người dự. Họ tên gõ không dấu
   // trùng nhiều người: mã của một trong số họ → người đó; không thì h có phải một trong số họ không (họ tên đó chỉ của người khác →
@@ -281,11 +283,38 @@ export function applyStaffTos(humans, recKeys, hasEmail = r => !!r.email) {
     const sender = hid => !!rec.oe && byHid.get(hid).emails.has(rec.oe);
     return ops.find(hid => !sender(hid)) || ops.find(hid => writesSelf(byHid.get(hid), rec.om, rec.on)) || '';
   };
+  // Người được tính “đã đi dự” nhờ phiếu (k.obd – danh sách “GV chưa đi dự giờ”, obsDaysOf), kể cả phiếu ghi người dự thuộc BGH.
+  // KHÔNG BAO GIỜ là GV dạy của chính tiết đó (tp):
+  //  1) người đi dự như trên (observerOf): người được ghi ở ô người dự mà bộ ghép đã ghép (gửi hộ), người gửi ghi chính mình / để trống;
+  //  Ô người dự ghi họ tên mà bộ ghép không nhận là người dự (gửi hộ không ghi mã / ghi mã của người gửi, hoặc ô đó trùng họ tên GV
+  //  dạy – xem matchOne): so khớp họ tên NHƯ BỘ GHÉP (byName: giữ dấu – Thu ≠ Thư, Thúy ≠ Thùy; gõ không dấu chỉ khi họ tên đó chỉ có
+  //  một cách viết; trùng họ tên → mọi người mang họ tên đó), trong DS cấp của phiếu:
+  //  2) người mang họ tên đó (không phải GV dạy) có mã đúng bằng ô mã người dự → người đó (vd. hai người trùng họ tên: người dự và GV dạy);
+  //  3) họ tên đó là của GV dạy đã ghép (điền nhầm ô; kể cả khi ô GV dạy viết khác) – hoặc không khớp ai mà giống hệt ô GV dạy → người
+  //     dự bộ ghép đã chọn (theo email / mã người dự);
+  //  4) còn lại → những người mang họ tên đó (không có ai: khách mời, họ tên không khớp ai → không ai);
+  //  5) ô người dự để trống / “không rõ”, mã người dự không phải của người khác (trống, hoặc gõ sai – không của ai) → người gửi phiếu.
+  const creditOf = (rec, k, obs) => {
+    const ok = hid => !!hid && hid !== k.tp && byHid.has(hid);
+    if (ok(obs)) return [obs];
+    const ops = opsOf(k).filter(ok), f = fold(rec.on);
+    if (!unknownName(f)) {
+      const named = byName(rec.on).filter(h => byHid.has(h.hid) && (h.caps.has(rec.cap) || h.anyLevel));
+      const others = named.filter(h => ok(h.hid)), viaMa = others.filter(h => !!rec.om && h.mas.has(rec.om));
+      if (viaMa.length) return viaMa.map(h => h.hid);
+      if (named.some(h => h.hid === k.tp) || (!named.length && f === fold(rec.tn))) return ops;
+      return others.map(h => h.hid);
+    }
+    const s = ops.find(hid => !!rec.oe && byHid.get(hid).emails.has(rec.oe));
+    return s && !(byMa.get(rec.om) || []).some(h => h.hid !== s) ? [s] : [];
+  };
   const count = {};
   for (const [rec, k] of recKeys) {
     const c = (count[rec.cap] ||= { tg: 0, og: 0 });
     const tg = fix(k.tp, rec.cap, rec.tg);
-    const og = rec.og === TO_BGH ? '' : fix(observerOf(rec, k), rec.cap, rec.og);
+    const obs = observerOf(rec, k);
+    const og = rec.og === TO_BGH ? '' : fix(obs, rec.cap, rec.og);
+    k.obd = creditOf(rec, k, obs);
     delete k.tg; delete k.og;
     if (tg) { k.tg = tg; c.tg++; }
     if (og) { k.og = og; c.og++; }
@@ -615,6 +644,45 @@ export function levelStaff(rows, cap, groupOf = r => r.to, keyOf = () => '', off
   return { staff, bgh, off, moved, bghOff };
 }
 
+// Khóa của một người trong danh sách độ phủ ở obsDays: khóa nhân thân k; không có k → 'n' + hash53 của họ tên đã chuẩn hóa.
+// Dashboard dùng đúng công thức này (obsKeyOfStaff ở index.html).
+export const staffObsKey = s => s.k || 'n' + hash53(fold(s.name));
+
+/**
+ * Ngày đi dự giờ của từng người trong danh sách độ phủ `staff` (levelStaff().staff) – để dashboard liệt kê “Giáo viên chưa đi dự
+ * giờ trong kỳ”, lọc theo kỳ ở trình duyệt.
+ * Người được tính đã đi dự nhờ một phiếu: creditOf(phiếu) – recKeys.obd (xem creditOf trong applyStaffTos): người được ghi ở ô người
+ * dự (phiếu GỬI HỘ tính cho người được ghi, không phải người gửi – như tổ người dự / “Lượt đi dự”), so khớp họ tên như bộ ghép (giữ
+ * dấu); không bao giờ là GV dạy của chính tiết đó. Chỉ tính theo khóa nhân thân k (mọi dòng DS Nhân sự đều có k – rowKey).
+ * Mọi phiếu của cấp đều tính: tiết của mọi tổ, cả phiếu ghi người dự thuộc Ban Giám Hiệu.
+ * Chỉ có NGÀY DẠY – không kèm tiết, điểm hay người được dự: phạm vi tổ nhận bản này cho thành viên của tổ, vì phiếu của phạm vi
+ * tổ chỉ gồm các tiết của tổ (người chỉ dự tiết tổ khác sẽ bị coi là chưa đi dự nếu tính từ các phiếu đó).
+ * @param {object[]} records  phiếu của cấp (bản ghi gọn: day 'YYYY-MM-DD')
+ * @param {{name:string, k?:string}[]} staff
+ * @param {(rec:object)=>string[]} [creditOf]  các nhân thân được tính đã đi dự nhờ phiếu (mặc định: op, trừ GV dạy tp)
+ * @returns {Record<string, string[]>}  staffObsKey(người) → các ngày dạy 'YYYY-MM-DD' tăng dần, không trùng; người chưa đi dự
+ *   lần nào không có khóa
+ */
+export function obsDaysOf(records, staff, creditOf = r => (r.op && r.op !== r.tp ? [r.op] : [])) {
+  const byHid = new Map();
+  for (const r of records || []) {
+    const d = String(r.day ?? '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    for (const hid of creditOf(r) || []) {
+      if (!hid) continue;
+      let set = byHid.get(hid);
+      if (!set) byHid.set(hid, (set = new Set()));
+      set.add(d);
+    }
+  }
+  const out = {};
+  for (const s of staff || []) {
+    const days = s.k ? byHid.get(s.k) : null;
+    if (days?.size) out[staffObsKey(s)] = [...days].sort();
+  }
+  return out;
+}
+
 /* ---------------- Dựng phạm vi ---------------- */
 // Phạm vi cá nhân: chỉ giữ email/mã của CHÍNH người đó; bỏ khóa nhân thân (tp/op) và tổ gốc trên phiếu (tgf/ogf – xem withKeys).
 export function personRecord(rec, rel, person) {
@@ -696,7 +764,9 @@ export function buildScopes({ levels, people = [], tos = [], recKeys = null, row
     if (!hid || !rep.email) return rep.to;
     return effectiveTo(matchesOfHid(cap).get(hid) || [], cap, [...new Set(list.filter(r => r.email).map(r => r.to))]);
   };
-  const staffOf = {}, offOf = {}, movedOf = {}, keyedRecs = {};
+  const staffOf = {}, offOf = {}, movedOf = {}, keyedRecs = {}, obsOf = {};
+  // Người được tính đã đi dự nhờ phiếu (obsDaysOf): recKeys.obd (applyStaffTos); recKeys chưa qua applyStaffTos → op (trừ GV dạy).
+  const creditOf = r => { const k = recKeys?.get(r); return !k ? [] : Array.isArray(k.obd) ? k.obd : k.op && k.op !== k.tp ? [k.op] : []; };
   for (const cap of enabled) {
     const L = levels[cap];
     const map = groupByRow.get(cap);
@@ -704,9 +774,11 @@ export function buildScopes({ levels, people = [], tos = [], recKeys = null, row
       (list, rep) => rowTo?.(rep, cap) || offTo(cap, list, rep));
     staffOf[cap] = staff; offOf[cap] = off; movedOf[cap] = moved;
     keyedRecs[cap] = L.records.map(keyed);
+    obsOf[cap] = obsDaysOf(L.records, staff, creditOf);
     out.push(finalize(scopeIdLevel(cap), {
       kind: 'level', cap, label: CAP_INFO[cap].label, color: CAP_INFO[cap].color,
       crit: L.crit, staff, bgh, sheetUrl: L.sheetUrl || '',
+      obsDays: obsOf[cap],                                         // ngày đi dự giờ của từng người trong danh sách độ phủ
       ...(Object.keys(off).length ? { staffOff: off } : {}),     // số GV/nhân viên đã nghỉ theo tổ (không tính vào độ phủ)
       ...(Object.keys(moved).length ? { staffMoved: moved } : {}), // số GV/nhân viên đã chuyển sang cấp khác theo tổ (không tính)
       ...(bghOff.length ? { bghOff } : {}),                        // thành viên BGH đã nghỉ / chuyển cấp (không còn trong danh sách BGH)
@@ -719,10 +791,13 @@ export function buildScopes({ levels, people = [], tos = [], recKeys = null, row
     seenT.add(id);
     const L = levels[cap];
     const recs = keyedRecs[cap].filter(r => r.tg === to);
+    const staff = staffOf[cap].filter(s => s.group === to);
     out.push(finalize(id, {
       kind: 'to', cap, to, label: toLabel(cap, to), color: CAP_INFO[cap].color,
       crit: L.crit,
-      staff: staffOf[cap].filter(s => s.group === to),
+      staff,
+      // chỉ thành viên của tổ: ngày đi dự trên MỌI phiếu của cấp (recs chỉ gồm các tiết của tổ)
+      obsDays: Object.fromEntries(staff.map(staffObsKey).filter(k => obsOf[cap][k]).map(k => [k, obsOf[cap][k]])),
       ...(offOf[cap]?.[to] ? { staffOff: { [to]: offOf[cap][to] } } : {}),
       ...(movedOf[cap]?.[to] ? { staffMoved: { [to]: movedOf[cap][to] } } : {}),
       benchmarks: { levels: { [cap]: benchOf(cap) }, tos: { [cap]: { [to]: benchOf(cap, to) } } },

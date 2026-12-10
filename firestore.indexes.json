@@ -25,6 +25,11 @@
       "collectionGroup": "v2_scopes",
       "fieldPath": "benchmarks",
       "indexes": []
+    },
+    {
+      "collectionGroup": "v2_scopes",
+      "fieldPath": "obsDays",
+      "indexes": []
     }
   ]
 }

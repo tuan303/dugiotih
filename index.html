@@ -170,6 +170,7 @@ svg{display:block}
 .clear{border:0;background:none;color:var(--link);cursor:pointer;font-size:13px;padding:6px 4px;font-weight:500}
 .range-note{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap;padding:4px 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line)}
 .range-note svg{width:14px;height:14px;flex:none}
+.range-note:has(> #rangeNote:empty){display:none}
 
 /* ================= Layout ================= */
 main{padding:20px 0 40px}
@@ -341,6 +342,7 @@ tr.gone .tn{color:var(--muted)}
 .cov-row .vv b{font-weight:600}
 @media (max-width:640px){.cov-row{grid-template-columns:110px 1fr 80px}}
 .miss-g{margin-bottom:14px}
+.miss-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:0 28px}
 .miss-g h4{margin:0 0 6px;font-size:12.5px;font-weight:600;color:var(--ink-2);display:flex;gap:6px;align-items:center}
 .miss-g h4 span{font-weight:500;color:var(--down);font-size:11.5px;background:var(--crit-bg);border-radius:6px;padding:1px 7px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -964,7 +966,7 @@ const lvChip = (key, avg) => `<span class="lv lv-${key}">${LVMAP[key].name}${avg
 
 /* ======================= Trạng thái ======================= */
 const S = {
-  records: [], byId: new Map(), crit: [], staff: [], bghStaff: [], staffOk: false, staffOff: new Map(), staffMoved: new Map(), bghOff: [],
+  records: [], byId: new Map(), crit: [], staff: [], bghStaff: [], staffOk: false, staffOff: new Map(), staffMoved: new Map(), bghOff: [], obsDays: null,
   loadedAt: null, ready: false, partial: false, lastSig: '', newIds: new Set(),
   view: document.documentElement.dataset.view || 'gate', entered: false, signingOut: false,
   email: '', gateMsg: null, syncing: false, liveErr: '', listenAt: 0,
@@ -1619,7 +1621,7 @@ function viewDataset(v) {
   if (!ready.length) return { state: parts[0].state === 'error' ? 'error' : parts[0].state, err: parts[0].err };
   if (v.kind === 'level') {
     const p = ready[0];
-    return { state: 'ready', key, records: p.list, crit: p.critCache(v.cap), staff: staffOf(p.doc), partial: p.partial, gorder: CAP_INFO[v.cap].order, covLabel: `Toàn cấp ${capLabel(v.cap)}`, cmpLabel: `toàn cấp ${capLabel(v.cap)}` };
+    return { state: 'ready', key, records: p.list, crit: p.critCache(v.cap), staff: staffOf(p.doc), obsDays: p.doc?.obsDays, partial: p.partial, gorder: CAP_INFO[v.cap].order, covLabel: `Toàn cấp ${capLabel(v.cap)}`, cmpLabel: `toàn cấp ${capLabel(v.cap)}` };
   }
   if (v.kind === 'to') {
     const want = fold(v.to);
@@ -1627,13 +1629,13 @@ function viewDataset(v) {
       const L = ready[0];
       const crit = L.critCache(v.cap), all = L.list, mine = all.filter(r => fold(r.tg) === want);
       const st = staffOf(L.doc);
-      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), moved: new Map([...(st.moved || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, partial: L.partial, gorder: CAP_INFO[v.cap].order,
+      return { state: 'ready', key, records: mine, crit, staff: { teach: st.teach.filter(x => fold(x.group) === want), bgh: st.bgh, ident: st.teach, ok: st.ok, off: new Map([...(st.off || [])].filter(([g]) => fold(g) === want)), moved: new Map([...(st.moved || [])].filter(([g]) => fold(g) === want)), bghOff: st.bghOff || [] }, obsDays: L.doc?.obsDays, partial: L.partial, gorder: CAP_INFO[v.cap].order,
         covLabel: `Cả ${v.to}`, cmpLabel: v.to, bench: { [v.cap]: { level: benchFrom(all, crit, capLabel(v.cap)), to: benchFrom(mine, crit, v.to) } } };
     }
     const T = ready.find(p => fold(p.doc?.to || '') === want) || (ready.length === 1 ? ready[0] : null);
     if (!T) return { state: 'missing' };
     const crit = T.critCache(v.cap), mine = T.list.filter(r => fold(r.tg) === want);
-    return { state: 'ready', key, records: mine.length ? mine : T.list, crit, staff: staffOf(T.doc), partial: T.partial, gorder: CAP_INFO[v.cap].order,
+    return { state: 'ready', key, records: mine.length ? mine : T.list, crit, staff: staffOf(T.doc), obsDays: T.doc?.obsDays, partial: T.partial, gorder: CAP_INFO[v.cap].order,
       covLabel: `Cả ${v.to}`, cmpLabel: v.to, bench: readBench(T.doc.benchmarks, v.cap, T.critCache, { [v.cap]: T.doc.to || v.to }) };
   }
   if (v.kind === 'person') {
@@ -1665,6 +1667,7 @@ function viewDataset(v) {
   return { state: 'none' };
 }
 
+function blankCounts() { ['#cntL', '#cntT', '#cntO', '#cntP'].forEach(s => { $(s).textContent = '–'; }); $('#rangeNote').textContent = ''; }
 function hideSections() {
   VIEWS.forEach(t => { const el = $('#v-' + t); el.hidden = true; });
   ['#v-school', '#v-me', '#v-state'].forEach(sel => { $(sel).hidden = true; });
@@ -1681,7 +1684,7 @@ function applyData() {
   renderSwitcher();
   const ds = viewDataset(v);
   if (ds.state === 'loading') {
-    if (!S.ready || S.vidShown !== v.id) { document.documentElement.dataset.vk = v.kind; hideSections(); S.ready = false; S.vidShown = null; resetBoot(`Đang tải dữ liệu: ${v.label}…`); }
+    if (!S.ready || S.vidShown !== v.id) { document.documentElement.dataset.vk = v.kind; hideSections(); blankCounts(); S.ready = false; S.vidShown = null; S.loadedAt = null; resetBoot(`Đang tải dữ liệu: ${v.label}…`); }
     return;
   }
   if (ds.state !== 'ready') { showState(ds, v); return; }
@@ -1696,7 +1699,8 @@ function applyData() {
   fresh.forEach(r => S.newIds.add(r.id));
   Object.assign(S, {
     vkind: v.kind, partial: !!ds.partial, lastSig: ds.key, records: recs, byId: new Map(recs.map(r => [r.id, r])),
-    crit: ds.crit, staff: ds.staff.teach, bghStaff: ds.staff.bgh, staffOk: ds.staff.teach.length > 0, staffOff: ds.staff.off || new Map(), staffMoved: ds.staff.moved || new Map(), bghOff: ds.staff.bghOff || [],
+    crit: ds.crit, staff: ds.staff.teach, bghStaff: ds.staff.bgh, identStaff: ds.staff.ident || null, staffOk: ds.staff.teach.length > 0, staffOff: ds.staff.off || new Map(), staffMoved: ds.staff.moved || new Map(), bghOff: ds.staff.bghOff || [],
+    obsDays: ds.obsDays && typeof ds.obsDays === 'object' && !Array.isArray(ds.obsDays) ? ds.obsDays : null, // null: dữ liệu chưa có (máy chủ bản cũ)
     gorder: ds.gorder || GROUP_ORDER_SEC, covLabel: ds.covLabel || 'Toàn cấp', cmpLabel: ds.cmpLabel || 'toàn cấp',
     levels: ds.levels || [], bench: ds.bench || {}, me: ds.me || null, loadedAt: new Date(),
   });
@@ -1719,7 +1723,7 @@ function bootError(title, msg, retry) {
 }
 // Thẻ trạng thái (thay cho nội dung dashboard) – #boot ẩn vì đây là trạng thái cuối, không phải đang tải.
 function stateCard({ icon = ICON.db, lb = '', title, text, help = '', sync = false, signOut = false, forms = false }) {
-  hideSections();
+  hideSections(); blankCounts();
   Object.assign(S, { ready: false, vidShown: null, loadedAt: null, lastSig: '' });
   $('#boot').hidden = true;
   const el = $('#v-state'); el.hidden = false;
@@ -1948,7 +1952,7 @@ function periodRange() {
   else if (p === 'month') a = new Date(today.getFullYear(), today.getMonth(), 1);
   else if (p === '30d') a = addDays(today, -29);
   else if (p === 'year') a = schoolYearStart(today);
-  else if (p === 'custom') { a = S.f.from || minDay; b = S.f.to || today; if (a > b) [a, b] = [b, a]; }
+  else if (p === 'custom') { b = S.f.to || today; a = S.f.from || (minDay < b ? minDay : b); if (a > b) [a, b] = [b, a]; } // “Từ ngày” trống: từ đầu dữ liệu, không đảo
   else { a = minDay; b = maxDay > today ? maxDay : today; }
   return { a, b };
 }
@@ -2113,6 +2117,31 @@ function coverageFor(list, staff) {
   return { groups, total: staff.length, done: groups.reduce((s, g) => s + g.done, 0), allKeys, doneKeys };
 }
 function coverage(list) { return coverageFor(list, S.staff.filter(s => !S.f.group || s.group === S.f.group)); }
+// GV chưa đi dự giờ trong kỳ: người trong danh sách độ phủ (S.staff – theo bộ lọc Tổ, tổ trong DS Nhân sự) chưa có ngày đi dự nào
+// trong kỳ đang lọc. Ngày đi dự do máy chủ tính trên MỌI phiếu của cấp (S.obsDays – obsDaysOf ở server/scopes.js; phiếu gửi hộ tính
+// cho người được ghi ở ô người dự): ở chế độ xem một tổ, phiếu đã tải chỉ gồm các tiết của tổ nên không tính từ các phiếu đó. Không
+// theo bộ lọc môn, khối, người dự, tìm kiếm. null: chưa có dữ liệu (máy chủ chưa đồng bộ bằng bản có ngày đi dự).
+const obsKeyOfStaff = s => s.k || 'n' + hash53(fold(s.name)); // = staffObsKey ở server/scopes.js
+function obsGap(R) {
+  if (!S.obsDays) return null;
+  const p = S.f.period;
+  // Kỳ theo ngày dạy = R (periodRange – cùng khoảng với ghi chú kỳ và các thẻ khác). Ngày đầu của R là ngày sớm nhất của các phiếu
+  // đã tải khi “Toàn bộ dữ liệu” hoặc tùy chọn không có “Từ ngày” → không giới hạn ngày đầu: ở góc nhìn tổ, ngày đi dự (dự tiết tổ
+  // khác) có thể sớm hơn mọi tiết của tổ.
+  const open = p === 'all' || (p === 'custom' && !S.f.from);
+  const a = open ? '' : toISO(R.a), b = p === 'all' ? '9999-12-31' : toISO(R.b);
+  const staff = S.staff.filter(s => !S.f.group || s.group === S.f.group);
+  const gm = new Map(); let done = 0;
+  for (const s of staff) {
+    if (!gm.has(s.group)) gm.set(s.group, { group: s.group, total: 0, done: 0, missing: [] });
+    const g = gm.get(s.group), key = obsKeyOfStaff(s);
+    g.total++;
+    const days = Object.prototype.hasOwnProperty.call(S.obsDays, key) ? S.obsDays[key] : null;
+    if (Array.isArray(days) && days.some(d => d >= a && d <= b)) { g.done++; done++; } else g.missing.push(s);
+  }
+  const groups = [...gm.values()].sort((x, y) => gOrd(x.group) - gOrd(y.group) || x.group.localeCompare(y.group, 'vi'));
+  return { groups, total: staff.length, done, a, b };
+}
 function deltaHTML(cur, prev, { mode = 'pct', label = PREV_LABEL[S.f.period] || '' } = {}) {
   if (prev == null || cur == null || (mode === 'pct' && !prev)) return '';
   let d, txt;
@@ -2208,8 +2237,8 @@ function ctx() {
   return { R, P, cur, prev, covList: applyFilters(S.records, R, { ignoreDims: true }) };
 }
 function renderAll() {
-  if (!S.loadedAt) return;
   syncFilterUI();
+  if (!S.loadedAt) return;
   const c = ctx();
   const tabbed = S.vkind !== 'school' && S.vkind !== 'person';
   const obsL = obsFiltered(c.R), nPeople = peopleList(c.R).length;
@@ -2449,7 +2478,7 @@ function topOfLatest(recs, f) {
 function observerIdentMap() {
   const all = new Map();
   for (const r of S.records) { const k = obsKeyOf(r); if (!all.has(k)) all.set(k, []); all.get(k).push(r); }
-  const lists = [[S.staff, false], [S.bghStaff, true], ...(S.levels || []).flatMap(l => [[l.staff?.teach, false], [l.staff?.bgh, true]])];
+  const lists = [[S.staff, false], [S.bghStaff, true], [S.identStaff, false], ...(S.levels || []).flatMap(l => [[l.staff?.teach, false], [l.staff?.bgh, true]])];
   const out = new Map();
   for (const [k, recs] of all) {
     const op = recs[0].op;
@@ -2721,6 +2750,7 @@ function renderPerson(v, q, c) {
 function renderCoverage(c) {
   const v = $('#v-coverage');
   const cov = coverage(c.covList);
+  const og = S.staffOk ? obsGap(c.R) : null; // GV chưa đi dự giờ trong kỳ
   // Nhân sự đã nghỉ việc / nghỉ sinh / chuyển cấp (không tính vào độ phủ) – theo bộ lọc Tổ đang chọn; BGH đếm riêng.
   const inGrp = g => !S.f.group || g === S.f.group;
   const offTeach = offSum(S.staffOff, inGrp), movedTeach = offSum(S.staffMoved, inGrp);
@@ -2745,8 +2775,11 @@ function renderCoverage(c) {
     const last = all.reduce((m, r) => !m || r.ts > m.ts ? r : m, null);
     return { ...s, p: p.length, week: all.filter(r => r.day >= mon && r.day <= today).length, today: all.filter(r => +r.day === +today).length, avg: agg(p).avg, last };
   }).sort((a, b) => !!a.gone - !!b.gone || b.p - a.p || a.name.localeCompare(b.name, 'vi'));
-  // Người đi dự
-  const obs = [...groupBy(c.cur, 'ok')].map(([k, l]) => ({ name: l[0].on, group: l[0].og, n: l.length, avg: agg(l).avg })).sort((a, b) => b.n - a.n);
+  // Người đi dự – theo nhân thân như tab “Giáo viên đi dự giờ” (obsKeyOf; họ tên / tổ theo DS – observerIdentMap), nên tên trên dòng
+  // là người được đếm (trước đây: họ tên ghi ở phiếu đầu tiên của nhóm – sai khi một người gửi hộ cho nhiều đồng nghiệp). Giới hạn:
+  // phạm vi tổ (T_) chỉ có DS của tổ – người gửi ở tổ khác không có trong DS nên dòng mang họ tên ghi trên phiếu nhiều nhất.
+  const oid = observerIdentMap();
+  const obs = [...groupBy(c.cur, obsKeyOf)].map(([k, l]) => ({ name: oid.get(k)?.name || l[0].on, group: oid.get(k)?.group || l[0].og, n: l.length, avg: agg(l).avg })).sort((a, b) => b.n - a.n);
   const obsMax = obs.length ? obs[0].n : 1;
   // Lịch thứ × tiết
   const perKeys = [...new Set(c.cur.map(r => r.period))].sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99) || a.localeCompare(b, 'vi'));
@@ -2762,14 +2795,19 @@ function renderCoverage(c) {
     <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · tuần này · hôm nay${offBgh || movedBgh ? ` · ${[offBgh ? `${nf0.format(offBgh)} thành viên đã nghỉ` : '', movedBgh ? `${nf0.format(movedBgh)} thành viên đã chuyển cấp` : ''].filter(Boolean).join(', ')} không còn trong danh sách` : ''}</p></div></div>
       ${bghRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Thành viên BGH</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r">Điểm TB đã chấm</th><th>Gần nhất</th></tr></thead><tbody>${bghRows.map(b => `<tr${b.gone ? ' class="gone"' : ''}><td><div class="tn">${esc(b.name)}</div><div class="ts">${esc(b.role)}${b.gone ? ` · <b>${b.moved ? 'đã chuyển cấp' : 'đã nghỉ'}</b>` : ''}</div></td><td class="r num score">${b.p}</td><td class="r num">${b.week}</td><td class="r num">${b.today}</td><td class="r num">${f2(b.avg)}</td><td class="num">${b.last ? fmtD(b.last.day) : '<span class="ts">Chưa dự</span>'}</td></tr>`).join('')}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
     <div class="card s7"><div class="card-hd"><div><h2>Giáo viên chưa được dự giờ trong kỳ</h2><p>${S.staffOk ? `${nf0.format(cov.total - cov.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}` : ''}</p></div>${S.staffOk && cov.total - cov.done ? `<div class="act"><button class="btn" id="expMiss">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
-      ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
+      ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !cov.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
       cov.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4>${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>
     <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (phiếu đã nộp) trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
       ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu đã nộp) · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`).join('') : emptyHTML()}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Giáo viên chưa đi dự giờ trong kỳ</h2><p>${og && og.total ? `${nf0.format(og.total - og.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}${S.f.period === 'custom' && !og.a ? ` (đến ${fmtD(c.R.b)})` : ''} · ${nf0.format(og.done)}/${nf0.format(og.total)} GV đã đi dự ít nhất 1 tiết` : ''}</p>
+      <p>Giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu) chưa có phiếu dự giờ nào trong kỳ · dự tiết của mọi tổ trong cấp đều tính, phiếu gửi hộ tính cho người được ghi ở ô người dự (các tab khác tính cho người gửi) · không theo bộ lọc môn, khối, người dự, tìm kiếm</p></div>${og && og.total - og.done ? `<div class="act"><button class="btn" id="expNoObs">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
+      ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !og ? emptyHTML('Danh sách sẽ có sau lần đồng bộ dữ liệu tới.') : !og.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : og.total === og.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã đi dự giờ trong kỳ.</div>` :
+      `<div class="miss-cols">${og.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4 title="${esc(`${g.group}: ${g.done}/${g.total} GV đã đi dự ít nhất 1 tiết`)}">${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>`}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự (nhiều người cùng dự một tiết tính 1 tiết) theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn</p></div></div>
       ${c.cur.length ? `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${perKeys.map(p => `<th class="c">${esc(p.replace('Tiết ', 'T'))}</th>`).join('')}<th class="c">Tổng</th></tr></thead><tbody>${wdays.map(w => { const tot = perKeys.reduce((s, p) => s + (hm.get(w + '|' + p) || 0), 0); return `<tr><td class="rh">${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]}</td>${perKeys.map(p => { const n = hm.get(w + '|' + p) || 0; if (!n) return '<td class="na">·</td>'; const col = seqColor(n / hmMax); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]} · ${esc(p)}</b><br>${tpTxt(n, hmP.get(w + '|' + p) || 0)}`)}">${n}</td>`; }).join('')}<td class="c score">${tot}</td></tr>`; }).join('')}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;
   $('#expMiss')?.addEventListener('click', () => downloadCSV(`gv-chua-du-gio_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [['Tổ', 'Giáo viên', 'Chức danh'], ...cov.groups.flatMap(g => g.missing.map(s => [g.group, s.name, s.role]))]));
+  $('#expNoObs')?.addEventListener('click', () => downloadCSV(`gv-chua-di-du-gio_${!og.a ? (S.f.period === 'all' ? 'toan-bo' : 'den_' + og.b) : og.a + '_' + og.b}.csv`, [['Tổ', 'Giáo viên', 'Chức danh'], ...og.groups.flatMap(g => g.missing.map(s => [g.group, s.name, s.role]))]));
 }
 
 /* ---------- Nhật ký ---------- */

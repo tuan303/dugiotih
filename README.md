@@ -100,6 +100,28 @@ THCS & THPT Ngôi Sao Hoàng Mai.
     của người dự (theo DS Nhân sự – xem dưới), cùng kỳ và bộ lọc như thẻ “Giáo viên đi dự giờ”. Tổ có trong DS Nhân sự chỉ có lượt đi dự
     (chưa có tiết được dự trong kỳ) vẫn có một dòng – bấm vào sẽ mở thẻ “Giáo viên đi dự giờ” của tổ. Phiếu do BGH dự
     không thuộc tổ nào (tính riêng ở “Lượt BGH dự giờ”).
+- **Giáo viên chưa đi dự giờ trong kỳ** (thẻ “Dự giờ & độ phủ”, góc nhìn cấp và tổ, cạnh “Giáo viên chưa được dự giờ”):
+  giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu và người đã nghỉ / đã chuyển cấp – như danh sách độ
+  phủ) **chưa có phiếu dự giờ nào** trong kỳ đang chọn, xếp theo tổ, kèm “x/y GV đã đi dự ít nhất 1 tiết” và nút
+  **Xuất CSV** (Tổ, Giáo viên, Chức danh).
+  - Người đi dự = **người được ghi ở ô người dự** (như cột “Lượt đi dự”), họ tên so khớp như khi ghép phiếu – **giữ dấu**
+    (Thu ≠ Thư, Thúy ≠ Thùy; gõ không dấu chỉ nhận khi họ tên đó chỉ có một cách viết trong DS):
+    - phiếu **gửi hộ** tính cho người được ghi, không tính cho người gửi (kể cả khi ô mã ghi mã của người gửi hoặc để trống);
+    - ô người dự để trống / ghi chính mình → người gửi (ô trống mà ô mã ghi mã của **người khác** → không tính cho ai);
+    - hai người **trùng họ tên**: phiếu ghi mã của một người → người đó; không ghi mã của ai trong hai người → cả hai được tính;
+    - không bao giờ tính cho **giáo viên dạy của chính tiết đó**: ô người dự điền nhầm họ tên GV dạy → người dự theo email /
+      mã người dự (chỉ khi họ tên đúng là của GV dạy, giữ dấu – GV dạy “Thư”, ô người dự ghi “Thu” → tính cho Thu);
+    - khách mời, họ tên không khớp ai trong DS → không tính cho ai.
+
+    Lưu ý: tab “Giáo viên đi dự giờ”, “Tra cứu giáo viên”, thẻ “Người đi dự giờ nhiều nhất” và “Của tôi” vẫn tính phiếu gửi
+    hộ cho **người gửi** (“Của tôi” tính thêm cho người được ghi khi ô người dự ghi đủ mã + họ tên của họ), nên với phiếu gửi
+    hộ các nơi đó có thể khác thẻ này.
+  - Mọi phiếu của cấp đều tính: dự tiết của **tổ khác**, phiếu ghi người dự “Ban Giám Hiệu”. Mỗi cấp tính trên Sheet của
+    cấp đó (giáo viên dạy hai cấp chỉ đi dự ở cấp kia vẫn có tên ở cấp này).
+  - Theo bộ lọc **Tổ** và khoảng thời gian; **không** theo bộ lọc môn, khối, người dự, tìm kiếm.
+  - Phiếu của góc nhìn tổ chỉ có các tiết **của tổ**, nên máy chủ gửi kèm **ngày đi dự** của từng người (`obsDays` – chỉ
+    có ngày, xem [Dữ liệu Firestore v2](#dữ-liệu-firestore-v2)) để tổ trưởng cũng thấy đúng danh sách. Dữ liệu đồng bộ
+    trước bản cập nhật chưa có `obsDays` → thẻ ghi “Danh sách sẽ có sau lần đồng bộ dữ liệu tới”.
 - **Đọc Sheet theo tên trang (tab)** thay cho `gid`, và **nhận diện cột theo tiêu đề** (Sheet THCS có các cột
   “Họ và tên giáo viên tổ KHXH dự giờ” / “… dạy thuộc tổ KHXH” nằm sau cột nhận xét – v1 đọc theo vị trí nên không
   dùng được cho THCS).
@@ -317,6 +339,11 @@ ghi tổ khác DS Nhân sự (đã tính theo DS) của từng cấp.
 và nhận xét của giáo viên được dự (do chính mình viết), nhưng **email, mã nhân sự và khóa người của người khác bị loại
 bỏ**.
 
+Phạm vi tổ có thêm `obsDays`: **chỉ các ngày** thành viên của tổ đi dự giờ (kể cả dự tiết của tổ khác) – không có tiết,
+lớp, điểm, nhận xét hay người được dự – để tổ trưởng xem được danh sách “Giáo viên chưa đi dự giờ trong kỳ”. Ngày được tính
+cho thành viên theo quy tắc ở [“Điểm mới so với v1”](#điểm-mới-so-với-v1) (thẻ “Giáo viên chưa đi dự giờ trong kỳ”): phiếu gửi hộ không ghi mã cho một người **trùng họ tên** với
+thành viên tổ cũng được tính cho thành viên đó.
+
 **Số liệu đối sánh** (TB tổ / TB cấp trong “Của tôi” và trong góc nhìn tổ) là số tổng hợp ẩn danh, được công bố sao cho
 **không ai lấy hiệu hai lần công bố mà suy ra được điểm của một tiết dạy / một giáo viên**:
 
@@ -351,7 +378,7 @@ so sánh: tiết ở cấp nào so với số liệu của cấp đó.
 |---|---|---|
 | `v2_meta/global` | `version: 2`, `syncedAtMs`, `levels: [{cap, label, color, enabled, count, syncedAtMs, stale}]` (`stale` = lượt này không đọc được Sheet của cấp đó, đang giữ dữ liệu lần trước), `trigger` (`cron`, `webhook`, `user` – **không** ghi email người bấm đồng bộ), `durationMs` | người có tài liệu `v2_access` |
 | `v2_access/{email viết thường}` | `email`, `name`, `roles: { bghAll, bghCaps: [cap], toTruong: [{cap, to, label}], person: {key, caps} \| null }`, `scopes: [scopeId]`, `updatedAtMs` | **chỉ chính chủ** |
-| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
+| `v2_scopes/{scopeId}` | một “phạm vi” dữ liệu, chung: `kind`, `label`, `count`, `chunkIds`, `syncedAtMs`, `hash`. **Cấp** (`kind: 'level'`): `cap`, `color`, `crit` (tiêu chí), `staff` (giáo viên – tính độ phủ; `k` = khóa người), `bgh`, `staffOff` (số GV/nhân viên đã nghỉ theo tổ – không tính vào độ phủ; chỉ có khi > 0), `staffMoved` (số GV/nhân viên đã chuyển sang cấp khác theo tổ – không tính; chỉ có khi > 0), `bghOff` (thành viên BGH đã nghỉ; `moved: true` = đã chuyển cấp), `sheetUrl` (chỉ khi Sheet đã riêng tư), `obsDays` (ngày đi dự giờ của từng người trong `staff`: `{ khóa người k: ['YYYY-MM-DD', …] }`, tăng dần, chỉ người đã có phiếu; **chỉ có ngày** – không có tiết, lớp, điểm hay người được dự). **Tổ** (`'to'`): `cap`, `to`, `color`, `crit`, `staff` (thành viên tổ), `staffOff` / `staffMoved` (số người đã nghỉ / đã chuyển cấp của tổ), `obsDays` (như phạm vi cấp, chỉ thành viên tổ – gồm cả ngày dự tiết của tổ khác), `benchmarks` (trung bình **ẩn danh** đã công bố của tổ và cấp). **Cá nhân** (`'person'`): `caps`, `tos`, `crit` (theo từng cấp), `benchmarks`. `benchmarks = { levels: {cấp: B}, tos: {cấp: {tổ: B}} }`, `B = { n, teachers, avg, dom, crit, pct, asOf, sy }` hoặc `{ n, teachers, suppressed: true }` | người có `scopeId` trong `v2_access.scopes` của mình |
 | `v2_scopes/{scopeId}/chunks/c000, c001…` | `{ i, n, data, hash }` – `data` là chuỗi JSON các phiếu dạng gọn (mỗi phiếu có `cap`; phiếu trong phạm vi cấp/tổ có `tp`/`op` = khóa người dạy/người dự đã ghép, và `tgf`/`ogf` = tổ ghi trên phiếu khi `tg`/`og` đã đổi theo DS Nhân sự; phiếu trong phạm vi cá nhân có thêm `rel`: `t` tiết mình dạy, `o` phiếu mình dự, `to` cả hai – không có `tp`/`op`/`tgf`/`ogf`) | như trên |
 | `v2_config/state`, `v2_config/lock` | mã băm lần đồng bộ trước, số liệu đối sánh đã công bố (`bench`, kèm `ids` – khóa (id phiếu, giáo viên – ngày dạy) các phiếu mỗi tổ / cấp đã công bố trong năm học), người kích hoạt lượt gần nhất (`lastTrigger`), giới hạn tần suất, khóa chống chạy trùng | **chỉ máy chủ** |
 | `v2_config/staff_<cấp>`, `v2_config/roles` | bản lưu gần nhất của “DS Nhân sự” từng cấp và của trang “Phân quyền” – dùng khi lượt sau không đọc được Sheet | **chỉ máy chủ** |
@@ -521,7 +548,7 @@ service cloud.firestore {
 <!-- END RULES -->
 
 Chỉ mục (tùy chọn, để tiết kiệm dung lượng): `firestore.indexes.json` tắt đánh chỉ mục trường `data` của các khối dữ
-liệu (`dashboard_chunks`, `chunks`) và các trường lớn `crit`, `staff`, `benchmarks` của `v2_scopes`. Làm tay: Firestore
+liệu (`dashboard_chunks`, `chunks`) và các trường lớn `crit`, `staff`, `benchmarks`, `obsDays` của `v2_scopes`. Làm tay: Firestore
 → **Indexes → Single field → Add exemption**, mỗi dòng một collection/field như trên, bỏ chọn mọi kiểu chỉ mục.
 
 Có thể thử bằng **Rules Playground** (Firestore → Rules): lượt *get* `v2_access/<email>` với người dùng đăng nhập

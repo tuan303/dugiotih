@@ -7,9 +7,9 @@ import { parseFormTable, parseStaffTable, fold, nameKey, TO_BGH, TO_OTHER, LEVEL
 import { resolveAccess, parseRolesTable, parseRoleName } from '../server/roles.js';
 import {
   buildScopes, benchmark, makeMatcher, personRecord, MIN_BENCH_TEACHERS, levelStaff, scopeIdTo, effectiveTo,
-  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES, benchGroupId,
+  publishBenchmarks, coarseBench, benchCutoff, BENCH_RULES, benchGroupId, obsDaysOf, staffObsKey,
 } from '../server/scopes.js';
-import { hydrate } from '../lib/shared.js';
+import { hydrate, hash53 } from '../lib/shared.js';
 import {
   TIH_FORM_COLS, THCS_FORM_COLS, tihRow, thcsRow, tihStaffTable, thcsStaffTable, rolesTable, em, TIH_STAFF_ROWS, THCS_STAFF_ROWS,
 } from './fixtures.mjs';
@@ -293,7 +293,7 @@ describe('Phạm vi – nội dung và quyền riêng tư', () => {
     assert.equal(names.filter(n => n === 'Trần Hai Dòng').length, 1, 'người có 2 dòng DS chỉ tính một lần');
     assert.equal(doc.staff.find(s => s.name === 'Trần Hai Dòng').group, 'Tổ Ngữ văn');
     assert.ok(doc.bgh.some(b => b.name === 'Đỗ Thị Thường Trực'));
-    assert.deepEqual(Object.keys(doc).sort(), ['bgh', 'cap', 'chunkIds', 'color', 'count', 'crit', 'hash', 'kind', 'label', 'sheetUrl', 'staff', 'staffOff']);
+    assert.deepEqual(Object.keys(doc).sort(), ['bgh', 'cap', 'chunkIds', 'color', 'count', 'crit', 'hash', 'kind', 'label', 'obsDays', 'sheetUrl', 'staff', 'staffOff']);
     assert.deepEqual(doc.staffOff, { 'Tổ Toán': 1 }, 'người đã nghỉ (Thâm niên “nghỉ việc”) được đếm riêng, không vào độ phủ');
     const tih = S.scope('L_tih').doc;
     assert.ok(!('staffOff' in tih));
@@ -1487,6 +1487,181 @@ describe('Hồi quy – số liệu đối sánh không cho phép suy ra điểm
     for (const B of [d.benchmarks.levels.tih, d.benchmarks.tos.tih['Tổ 1']]) {
       assert.ok(!('dist' in B) && 'pct' in B, JSON.stringify(B));
       for (const x of B.crit) assert.equal(Math.round(x * 10) / 10, x);
+    }
+  });
+});
+
+/* =====================================================================
+ * Ngày đi dự giờ (danh sách “Giáo viên chưa đi dự giờ trong kỳ” ở tab Dự giờ & độ phủ)
+ * ===================================================================== */
+describe('obsDaysOf – ngày đi dự giờ của từng người trong danh sách độ phủ', () => {
+  test('theo nhân thân được tính (creditOf); ngày tăng dần, không trùng; ngày không hợp lệ bỏ qua; chỉ người trong danh sách', () => {
+    const recs = [
+      { day: '2026-12-02', who: ['h1'] },
+      { day: '2026-12-01', who: ['h1'] },
+      { day: '2026-12-01', who: ['h1'] },
+      { day: '2026-11-30', who: ['h2', 'h3'] }, // một phiếu tính cho nhiều người (trùng họ tên)
+      { day: 'không rõ', who: ['h1'] },          // ngày không hợp lệ → bỏ
+      { day: '2026-10-01', who: ['hX'] },        // không có trong danh sách
+      { day: '2026-10-02', who: [] },            // không ai
+      { day: '2026-10-03', who: [''] },
+    ];
+    const staff = [{ name: 'Người A', k: 'h1' }, { name: 'Người B', k: 'h2' }, { name: 'Người C', k: 'h3' }, { name: 'Người D', k: 'h4' }, { name: 'Người E' }];
+    assert.deepEqual(obsDaysOf(recs, staff, r => r.who), { h1: ['2026-12-01', '2026-12-02'], h2: ['2026-11-30'], h3: ['2026-11-30'] });
+    // mặc định: op – không bao giờ là GV dạy của chính tiết đó
+    assert.deepEqual(obsDaysOf([{ day: '2026-12-03', op: 'h1', tp: 'h2' }, { day: '2026-12-04', op: 'h2', tp: 'h2' }], staff), { h1: ['2026-12-03'] });
+    assert.equal(staffObsKey({ name: 'X', k: 'h9' }), 'h9');
+    assert.equal(staffObsKey({ name: ' Nguyễn  Văn Bê' }), 'n' + hash53(fold('nguyễn văn bê')), 'khóa họ tên như dashboard (fold)');
+    assert.deepEqual(obsDaysOf([], staff), {});
+  });
+});
+
+describe('buildScopes – obsDays ở phạm vi cấp / tổ (GV chưa đi dự giờ)', () => {
+  // ngày dạy + dấu thời gian gửi (cùng ngày, sau giờ dạy – ngày dạy sau ngày gửi bị coi là không hợp lệ)
+  const dayOn = (r, iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    r.c[13] = { v: `Date(${y},${m - 1},${d})`, f: `${d}/${m}/${y}` };
+    r.c[0] = { v: `Date(${y},${m - 1},${d},16,0,0)`, f: `${d}/${m}/${y} 16:00:00` };
+    return r;
+  };
+  const dong = { tm: 101465, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Trần Hai Dòng' };
+  const anh = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+  const S = scenario({ thcsRows: [
+    // tổ trưởng Toán CHỈ dự tiết của tổ Ngữ văn
+    dayOn(thcsRow(0, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Nguyễn Thị Toán', ...dong }), '2026-12-08'),
+    // GỬI HỘ: tổ trưởng Ngữ văn gửi, ô người dự ghi phó tổ (mã + họ tên) → tính cho phó tổ, không tính cho người gửi
+    dayOn(thcsRow(1, { oe: em('totruong.van'), om: 101701, og: 'Tổ Ngữ văn', obsCol: 'van', on: 'Phan Phó Tổ', ...anh }), '2026-12-01'),
+    // gửi bằng email của mình, để trống ô họ tên người dự → người gửi
+    dayOn(thcsRow(2, { oe: em('gv.su'), om: 101601, og: 'Tổ KHXH', obsCol: 'khxh', on: '', ...anh }), '2026-11-20'),
+    dayOn(thcsRow(3, { oe: em('gv.su'), om: 101601, og: 'Tổ KHXH', obsCol: 'khxh', on: 'Trần Thị Sử', ...dong }), '2026-11-20'),
+    // BGH và khách mời: không phải người trong danh sách độ phủ
+    dayOn(thcsRow(4, { oe: em('pht.thcs'), om: 100193, og: 'Ban Giám Hiệu', obsCol: 'bgh', on: 'Đỗ Thị Thường Trực', ...dong }), '2026-12-03'),
+    dayOn(thcsRow(5, { oe: 'khach@gmail.com', om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Khách Mời Ngoài', ...anh }), '2026-12-04'),
+  ] });
+  const L = S.scope('L_thcs').doc;
+  const kOf = name => L.staff.find(s => s.name === name)?.k;
+
+  test('phạm vi cấp: theo người được ghi ở ô người dự (gửi hộ → người được ghi), mọi tiết của cấp; chỉ người trong danh sách độ phủ', () => {
+    assert.deepEqual(L.obsDays, {
+      [kOf('Nguyễn Thị Toán')]: ['2026-12-08'],
+      [kOf('Phan Phó Tổ')]: ['2026-12-01'],
+      [kOf('Trần Thị Sử')]: ['2026-11-20'],
+    });
+    assert.ok(kOf('Nguyễn Thị Văn') && !(kOf('Nguyễn Thị Văn') in L.obsDays), 'người GỬI HỘ không được tính là đã đi dự');
+    const keys = new Set(L.staff.map(staffObsKey));
+    assert.ok(Object.keys(L.obsDays).every(k => keys.has(k)), 'không có khóa của BGH / khách mời');
+  });
+
+  test('phạm vi tổ: chỉ thành viên của tổ, gồm cả ngày dự tiết của TỔ KHÁC (phiếu của phạm vi tổ không có tiết đó)', () => {
+    const T = S.scope(scopeIdTo('thcs', 'Tổ Toán'));
+    assert.deepEqual(T.doc.obsDays, { [kOf('Nguyễn Thị Toán')]: ['2026-12-08'] });
+    assert.ok(!S.recsOf(T.id).some(r => r.day === '2026-12-08'), 'tiết Ngữ văn không nằm trong phiếu của phạm vi tổ Toán');
+    const V = S.scope(scopeIdTo('thcs', 'Tổ Ngữ văn')).doc;
+    assert.deepEqual(V.obsDays, { [kOf('Phan Phó Tổ')]: ['2026-12-01'] });
+    const vKeys = new Set(V.staff.map(staffObsKey));
+    assert.ok(Object.keys(V.obsDays).every(k => vKeys.has(k)));
+    assert.ok(Object.values(V.obsDays).flat().every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)), 'chỉ có ngày – không kèm tiết, điểm, người được dự');
+  });
+
+  test('phạm vi cá nhân không có obsDays', () => {
+    assert.ok(!('obsDays' in S.pScope('gv.su').doc));
+  });
+});
+
+describe('buildScopes – obsDays: ai được tính đã đi dự (họ tên so khớp như bộ ghép, không bao giờ là GV dạy)', () => {
+  const dayOn = (r, iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    r.c[13] = { v: `Date(${y},${m - 1},${d})`, f: `${d}/${m}/${y}` };
+    r.c[0] = { v: `Date(${y},${m - 1},${d},16,0,0)`, f: `${d}/${m}/${y} 16:00:00` };
+    return r;
+  };
+  const extra = [
+    [101901, 'Nguyễn Thị Thu', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thu.toan')],
+    [101902, 'Nguyễn Thị Thư', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên Ngữ văn', em('thu.van')],
+    [101903, 'Nguyễn Thị Thúy', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thuy.toan')],
+    [101904, 'Nguyễn Thị Thùy', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên Ngữ văn', em('thuy.van')],
+    [101905, 'Lê Văn Trùng', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('trung.toan')],
+    [101906, 'Lê Văn Trùng', 'THCS', 'Tổ Ngữ văn THCS', 'Giáo viên Ngữ văn', em('trung.van')],
+    [101907, 'Đỗ Thị Thượng Trực', 'THCS', 'Tổ Toán THCS', 'Giáo viên Toán', em('thuong.toan')],
+  ];
+  const anh = { tm: 100081, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Đỗ Thị Ánh' };
+  const dong = { tm: 101465, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Trần Hai Dòng' };
+  const van = { oe: em('totruong.van'), og: 'Tổ Ngữ văn', obsCol: 'van' };
+  const thu = { tm: 101902, tg: 'Tổ Ngữ văn', teachCol: 'van', tn: 'Nguyễn Thị Thư' };
+  const S = scenario({ thcsStaff: [...THCS_STAFF_ROWS, ...extra], thcsRows: [
+    // gửi hộ, ô mã ghi mã của NGƯỜI GỬI → người được ghi (Thư), không phải người gửi, không phải Thu (khác dấu mũ/móc)
+    dayOn(thcsRow(0, { ...van, om: 101611, on: 'Nguyễn Thị Thư', ...anh }), '2026-11-02'),
+    // gửi hộ, không ghi mã → Thúy, không phải Thùy (khác dấu thanh)
+    dayOn(thcsRow(1, { ...van, om: null, on: 'Nguyễn Thị Thúy', ...anh }), '2026-11-03'),
+    // ô người dự điền nhầm họ tên GV dạy, gửi từ email người dự kèm mã của mình → người dự (bộ ghép theo email / mã), không phải GV dạy
+    dayOn(thcsRow(2, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Đỗ Thị Ánh', ...anh }), '2026-11-04'),
+    // như trên nhưng gửi bằng gmail, không mã → không ai (không bao giờ là GV dạy)
+    dayOn(thcsRow(3, { oe: 'nguoi.du@gmail.com', om: null, og: 'Tổ Toán', obsCol: 'toan', on: 'Đỗ Thị Ánh', ...anh }), '2026-11-05'),
+    // GV gửi hộ cho thành viên BGH (mã của người gửi, tổ người dự “Ban Giám Hiệu”) → BGH (không có trong danh sách): không phải
+    // người gửi, không phải “Đỗ Thị Thượng Trực” (chỉ khác dấu)
+    dayOn(thcsRow(4, { oe: em('gv.anh'), om: 100081, og: 'Ban Giám Hiệu', obsCol: 'bgh', on: 'Đỗ Thị Thường Trực', ...dong }), '2026-11-06'),
+    // gửi từ email của mình, ô họ tên trống, mã gõ sai (không của ai) → người gửi
+    dayOn(thcsRow(5, { oe: em('gv.su'), om: 10160, og: 'Tổ KHXH', obsCol: 'khxh', on: '', ...anh }), '2026-11-09'),
+    // gửi từ email của mình, ô họ tên trống, mã của NGƯỜI KHÁC → không ai
+    dayOn(thcsRow(6, { oe: em('gv.toan2'), om: 101601, og: 'Tổ Toán', obsCol: 'toan', on: '', ...dong }), '2026-11-10'),
+    // gửi hộ cho người trùng họ tên ở hai tổ, không mã → cả hai
+    dayOn(thcsRow(7, { ...van, om: null, on: 'Lê Văn Trùng', ...anh }), '2026-11-11'),
+    // gõ không dấu, họ tên chỉ có một cách viết → người đó
+    dayOn(thcsRow(8, { ...van, om: null, on: 'Phan Pho To', ...anh }), '2026-11-12'),
+    // gõ không dấu, nhiều cách viết (Thu / Thư) → không ai
+    dayOn(thcsRow(9, { ...van, om: null, on: 'Nguyen Thi Thu', ...anh }), '2026-11-13'),
+    // gmail, ô người dự và ô mã đều là của GV dạy (bộ ghép: người dự = GV dạy) → không ai
+    dayOn(thcsRow(10, { oe: 'nguoi.khac@gmail.com', om: 100081, og: 'Tổ Toán', obsCol: 'toan', on: 'Đỗ Thị Ánh', ...anh }), '2026-11-16'),
+    // GV dạy “Nguyễn Thị Thư”, gửi hộ cho “Nguyễn Thị Thu” (chỉ khác dấu với GV dạy – KHÔNG phải điền nhầm ô): mã của Thu / không mã /
+    // mã của người gửi → Thu
+    dayOn(thcsRow(11, { ...van, om: 101901, on: 'Nguyễn Thị Thu', ...thu }), '2026-11-17'),
+    dayOn(thcsRow(12, { ...van, om: null, on: 'Nguyễn Thị Thu', ...thu }), '2026-11-18'),
+    dayOn(thcsRow(13, { ...van, om: 101611, on: 'Nguyễn Thị Thu', ...thu }), '2026-11-19'),
+    // hai người trùng họ tên: GV dạy “Lê Văn Trùng” (Toán) và người dự cùng họ tên (Ngữ văn) ghi mã của mình, người khác gửi → người dự
+    dayOn(thcsRow(14, { ...van, om: 101906, on: 'Lê Văn Trùng', tm: 101905, tg: 'Tổ Toán', teachCol: 'toan', tn: 'Lê Văn Trùng' }), '2026-11-20'),
+    // ô người dự điền nhầm họ tên GV dạy theo DS, ô GV dạy lại viết khác (“Đỗ Ánh”, ghép theo mã) → người dự theo email / mã
+    dayOn(thcsRow(15, { oe: em('totruong.toan'), om: 101608, og: 'Tổ Toán', obsCol: 'toan', on: 'Đỗ Thị Ánh', ...anh, tn: 'Đỗ Ánh' }), '2026-11-23'),
+  ] });
+  const L = S.scope('L_thcs').doc;
+  const kOf = (name, group) => {
+    const hit = L.staff.filter(s => s.name === name && (!group || s.group === group));
+    assert.equal(hit.length, 1, `${name} ${group || ''}`);
+    return hit[0].k;
+  };
+
+  test('phạm vi cấp', () => {
+    assert.deepEqual(L.obsDays, {
+      [kOf('Nguyễn Thị Thư')]: ['2026-11-02'],
+      [kOf('Nguyễn Thị Thu')]: ['2026-11-17', '2026-11-18', '2026-11-19'],
+      [kOf('Nguyễn Thị Thúy')]: ['2026-11-03'],
+      [kOf('Nguyễn Thị Toán')]: ['2026-11-04', '2026-11-23'],
+      [kOf('Trần Thị Sử')]: ['2026-11-09'],
+      [kOf('Lê Văn Trùng', 'Tổ Toán')]: ['2026-11-11'],
+      [kOf('Lê Văn Trùng', 'Tổ Ngữ văn')]: ['2026-11-11', '2026-11-20'],
+      [kOf('Phan Phó Tổ')]: ['2026-11-12'],
+    });
+    for (const n of ['Nguyễn Thị Thùy', 'Đỗ Thị Ánh', 'Nguyễn Thị Văn', 'Đỗ Thị Thượng Trực', 'Phạm Văn Toán Hai']) {
+      assert.ok(!(kOf(n) in L.obsDays), n);
+    }
+  });
+
+  test('phạm vi tổ: chỉ thành viên; không nhận ngày của người khác chỉ vì họ tên bỏ dấu giống nhau', () => {
+    assert.deepEqual(S.scope(scopeIdTo('thcs', 'Tổ Toán')).doc.obsDays, {
+      [kOf('Nguyễn Thị Thu')]: ['2026-11-17', '2026-11-18', '2026-11-19'],
+      [kOf('Nguyễn Thị Thúy')]: ['2026-11-03'],
+      [kOf('Nguyễn Thị Toán')]: ['2026-11-04', '2026-11-23'],
+      [kOf('Lê Văn Trùng', 'Tổ Toán')]: ['2026-11-11'],
+    });
+    assert.deepEqual(S.scope(scopeIdTo('thcs', 'Tổ Ngữ văn')).doc.obsDays, {
+      [kOf('Nguyễn Thị Thư')]: ['2026-11-02'],
+      [kOf('Lê Văn Trùng', 'Tổ Ngữ văn')]: ['2026-11-11', '2026-11-20'],
+      [kOf('Phan Phó Tổ')]: ['2026-11-12'],
+    });
+  });
+
+  test('khóa obd chỉ ở máy chủ: phiếu trong phạm vi cấp / tổ không có trường mới', () => {
+    for (const id of ['L_thcs', scopeIdTo('thcs', 'Tổ Toán')]) {
+      assert.ok(S.recsOf(id).every(r => !('obd' in r) && !('obs' in r)), id);
     }
   });
 });
