@@ -393,6 +393,47 @@ tr.gone .tn{color:var(--muted)}
 .tl-item .mt{font-size:12px;color:var(--muted);margin-top:2px}
 .tl-item .cm{font-size:12.5px;color:var(--ink-2);margin-top:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .back{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--link);cursor:pointer;padding:0;margin-bottom:12px;font-size:13px;font-weight:500}
+/* Bấm biểu đồ → danh sách chi tiết: phần tử bấm được (cột, điểm, ô, đoạn phân loại, thẻ số liệu) và panel danh sách */
+[data-drill]{cursor:pointer}
+[data-drill]:focus{outline:none}
+[data-drill]:focus-visible{outline:2px solid var(--acc-ink);outline-offset:2px}
+.stack span[data-drill]{cursor:pointer}
+.stack span[data-drill]:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.lk-score .stack span[data-drill]:focus-visible{outline-color:#fff}
+.chart [data-drill]:focus-visible{outline:none}
+.chart .col[data-drill]:focus-visible .bg{fill:var(--series-soft);stroke:var(--ink);stroke-width:2}
+.chart .col[data-drill]:focus-visible .bar{filter:brightness(1.1)}
+.chart .pt[data-drill]:focus-visible .xh,.chart .pt[data-rec]:focus-visible .xh{opacity:1;stroke:var(--ink);stroke-width:2;stroke-dasharray:none}
+.chart .pt[data-drill]:focus-visible .mk,.chart .pt[data-rec]:focus-visible .mk{r:6;stroke:var(--ink);stroke-width:2}
+.chart .pt[data-rec]{cursor:pointer}
+.chart .pt[data-rec]:focus{outline:none}
+.kpi[data-drill],.kpi[data-go]{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.kpi[data-drill]:hover,.kpi[data-go]:hover,.card.dom[data-drill]:hover,.lvitem[data-drill]:hover,.weak-item[data-drill]:hover{border-color:var(--series);box-shadow:0 0 0 3px var(--series-soft)}
+.kpi[data-go]:focus{outline:none}
+.kpi[data-go]:focus-visible{outline:2px solid var(--acc-ink);outline-offset:2px}
+.crit-row[data-drill]:hover,.dot-row[data-drill]:hover,.cov-row[data-drill]:hover{background:var(--surface-2)}
+.crit-row[data-drill],.dot-row[data-drill],.cov-row[data-drill]{border-radius:8px}
+.heat td[data-drill]:hover,.heat td[data-drill]:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;box-shadow:inset 0 0 0 4px var(--surface)}
+.dl-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.dl-hd h4{margin:0}
+.dl-hd .ts{font-size:12px}
+.dl-note{margin:10px 0 0;font-size:12.5px;color:var(--ink-2)}
+.dl-les{border:1px solid var(--line);border-radius:12px;padding:12px 14px 6px;background:var(--surface)}
+.dl-les .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.dl-les .ls{font-weight:500;font-size:13.5px}
+.dl-les .mt{font-size:12px;color:var(--muted);margin-top:2px}
+.dl-les .bai{font-size:12.5px;color:var(--ink-2);margin-top:4px}
+.dl-obs{display:flex;flex-direction:column;margin-top:8px;border-top:1px solid var(--grid);padding-top:4px}
+.dl-o{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;margin:0 -8px;border-radius:8px;cursor:pointer;font-size:12.5px;color:var(--ink-2)}
+.dl-o:hover{background:var(--surface-2)}
+.dl-o:focus{outline:none}
+.dl-o:focus-visible{outline:2px solid var(--acc-ink);outline-offset:-2px}
+.dl-o .who{min-width:0}
+.dl-o .who b{font-weight:500;color:var(--ink)}
+.dl-o .rt{display:flex;align-items:center;gap:8px;flex:none}
+.dl-o .met{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dl-o .met b{color:var(--ink);font-weight:600}
+.dl-more{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--muted)}
 
 /* Tooltip, toast, overlay */
 #tip{position:fixed;left:0;top:0;z-index:80;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;line-height:1.5;padding:8px 11px;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.2);max-width:300px}
@@ -822,11 +863,12 @@ html[data-tab="lookup"] #fSubject,html[data-tab="lookup"] #fGrade,html[data-tab=
 </main>
 
 <div id="scrim" hidden></div>
-<aside id="panel" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="pTitle">
+<aside id="panel" aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="pTitle">
   <div class="p-hd"><div class="ttl" id="pHead"></div><button class="xbtn" id="pClose" aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="p-bd" id="pBody"></div>
 </aside>
 <div id="tip" hidden></div>
+<span id="drillHint" hidden>Bấm để xem danh sách chi tiết</span>
 <div id="toast" hidden></div>
 
 <script type="module">
@@ -1680,6 +1722,7 @@ function relGuess(r, nm, email) {
 }
 function blankCounts() { ['#cntL', '#cntT', '#cntO', '#cntP'].forEach(s => { $(s).textContent = '–'; }); $('#rangeNote').textContent = ''; }
 function hideSections() {
+  closePanel(); // nội dung dashboard được thay (đang tải góc nhìn khác, thẻ trạng thái, lỗi): panel đang mở không còn đúng phạm vi
   VIEWS.forEach(t => { const el = $('#v-' + t); el.hidden = true; });
   ['#v-school', '#v-me', '#v-state'].forEach(sel => { $(sel).hidden = true; });
   $('#foot').hidden = true;
@@ -2082,7 +2125,7 @@ function toRowHTML(x, attrs, obsAttrs, cov, color = '') {
 function critStats(list, crit = S.crit) {
   return crit.map((k, j) => {
     const b = { low: 0, s3: 0, s4: 0, s5: 0 }; let s = 0, n = 0;
-    list.forEach(r => { const v = r.scores[j]; if (v == null) return; s += v; n++; if (v <= 2) b.low++; else if (v < 4) b.s3++; else if (v < 5) b.s4++; else b.s5++; });
+    list.forEach(r => { const v = r.scores[j]; if (v == null) return; s += v; n++; b[critBucket(v)]++; });
     return { ...k, j, n, avg: n ? s / n : null, b };
   });
 }
@@ -2174,6 +2217,8 @@ function niceStep(max, n = 4) {
   return Math.max(1, st);
 }
 function barPath(x, y, w, h, r) { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+// Biểu đồ có cột / điểm bấm được: role="group" thay cho "img" (con của img bị ẩn với trình đọc màn hình); chữ trục ẩn (aria-hidden).
+const svgRole = inter => (inter ? 'group' : 'img');
 function columnChart(el, pts, { height = 230, aria = '' } = {}) {
   if (!pts.length || !pts.some(p => p.v > 0)) { el.innerHTML = emptyHTML(); return; }
   const W = Math.max(280, el.clientWidth), H = height, m = { l: 34, r: 6, t: 14, b: 26 };
@@ -2181,16 +2226,17 @@ function columnChart(el, pts, { height = 230, aria = '' } = {}) {
   const max = Math.max(...pts.map(p => p.v)), step = niceStep(max), top = Math.ceil(max / step) * step || 1;
   const n = pts.length, band = iw / n, bw = Math.max(2, Math.min(28, band - 2));
   const k = Math.max(1, Math.ceil(46 / band));
-  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">`;
-  for (let t = 0; t <= top + 1e-9; t += step) { const y = m.t + ih - (t / top) * ih; s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf0.format(t)}</text>`; }
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="${svgRole(pts.some(p => p.v > 0 && p.drill?.recs?.length))}" aria-label="${esc(aria)}">`;
+  for (let t = 0; t <= top + 1e-9; t += step) { const y = m.t + ih - (t / top) * ih; s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text aria-hidden="true" class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf0.format(t)}</text>`; }
   pts.forEach((p, i) => {
     const x0 = m.l + i * band, x = x0 + (band - bw) / 2, h = (p.v / top) * ih;
-    s += `<g class="col" data-tip="${esc(p.tip)}"><rect class="bg" x="${x0}" y="${m.t}" width="${band}" height="${ih}"/>`;
+    const d = p.v > 0 ? p.drill : null;
+    s += `<g class="col" data-tip="${esc(withHint(p.tip, d))}"${drillAttr(d)}><rect class="bg" x="${x0}" y="${m.t}" width="${band}" height="${ih}"/>`;
     if (p.v > 0) s += `<path class="bar" d="${barPath(x, m.t + ih - h, bw, h, 4)}" fill="var(--series)"/>`;
     s += `</g>`;
-    if (i % k === 0) s += `<text class="tick" x="${x0 + band / 2}" y="${H - 8}" text-anchor="middle">${esc(p.label)}</text>`;
+    if (i % k === 0) s += `<text aria-hidden="true" class="tick" x="${x0 + band / 2}" y="${H - 8}" text-anchor="middle">${esc(p.label)}</text>`;
   });
-  if (n <= 16) pts.forEach((p, i) => { if (p.v > 0) { const h = (p.v / top) * ih; s += `<text class="vlab" x="${m.l + i * band + band / 2}" y="${m.t + ih - h - 5}" text-anchor="middle">${nf0.format(p.v)}</text>`; } });
+  if (n <= 16) pts.forEach((p, i) => { if (p.v > 0) { const h = (p.v / top) * ih; s += `<text aria-hidden="true" class="vlab" x="${m.l + i * band + band / 2}" y="${m.t + ih - h - 5}" text-anchor="middle">${nf0.format(p.v)}</text>`; } });
   s += `<line class="axis-l" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ih}" y2="${m.t + ih}"/></svg>`;
   el.innerHTML = s;
 }
@@ -2205,26 +2251,27 @@ function lineChart(el, pts, { height = 230, aria = '', refs = [] } = {}) {
   const X = i => pts.length === 1 ? m.l + iw / 2 : m.l + (i / (pts.length - 1)) * iw;
   const Y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
   const k = Math.max(1, Math.ceil(54 / (iw / Math.max(1, pts.length - 1))));
-  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">`;
-  for (let t = lo; t <= hi + 1e-9; t += step) { const y = Y(t); s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf2.format(t).replace(/0$/, '')}</text>`; }
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="${svgRole(pts.some(p => p.rec || p.drill?.recs?.length))}" aria-label="${esc(aria)}">`;
+  for (let t = lo; t <= hi + 1e-9; t += step) { const y = Y(t); s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text aria-hidden="true" class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf2.format(t).replace(/0$/, '')}</text>`; }
   // Nhãn ngưỡng Tốt ở bên phải; chuyển sang trái nếu sát nhãn giá trị cuối. Nhãn đường tham chiếu tránh nhãn ngưỡng.
   const tg = LVMAP.tot.min, tgLeft = Math.abs(Y(pts[pts.length - 1].v) - 10 - (Y(tg) - 5)) < 14;
   if (tg > lo && tg < hi) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(tg)}" y2="${Y(tg)}" stroke="var(--lv-tot)" stroke-dasharray="4 4" stroke-width="1"/>`;
-  refs.forEach(r => { const y = Y(r.v), near = Math.abs(y - Y(tg)) < 16; const ly = near && tgLeft ? (r.v < tg ? y + 14 : y - 5) : near && r.v < tg ? y + 14 : y - 5; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-dasharray="2 4" stroke-width="1.2"/><text class="tick halo" x="${m.l + 6}" y="${ly}" text-anchor="start">${esc(r.label)} ${r.fmt ? r.fmt(r.v) : f2(r.v)}</text>`; });
+  refs.forEach(r => { const y = Y(r.v), near = Math.abs(y - Y(tg)) < 16; const ly = near && tgLeft ? (r.v < tg ? y + 14 : y - 5) : near && r.v < tg ? y + 14 : y - 5; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="var(--muted)" stroke-dasharray="2 4" stroke-width="1.2"/><text aria-hidden="true" class="tick halo" x="${m.l + 6}" y="${ly}" text-anchor="start">${esc(r.label)} ${r.fmt ? r.fmt(r.v) : f2(r.v)}</text>`; });
   const area = `M${X(0)},${Y(pts[0].v)}` + pts.slice(1).map((p, i) => `L${X(i + 1)},${Y(p.v)}`).join('') + `L${X(pts.length - 1)},${m.t + ih}L${X(0)},${m.t + ih}Z`;
   if (pts.length > 1) s += `<path d="${area}" fill="var(--series-soft)"/><path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(i) + ',' + Y(p.v)).join('')}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   const half = pts.length === 1 ? iw / 2 : iw / (pts.length - 1) / 2;
   pts.forEach((p, i) => {
-    s += `<g class="pt" data-tip="${esc(p.tip)}"><rect x="${X(i) - half}" y="${m.t}" width="${half * 2}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}"/><circle class="mk" cx="${X(i)}" cy="${Y(p.v)}" r="4" fill="var(--series)" stroke="var(--surface)" stroke-width="2"/></g>`;
-    if ((i % k === 0 && pts.length - 1 - i >= k) || i === pts.length - 1) s += `<text class="tick" x="${X(i)}" y="${H - 8}" text-anchor="${pts.length > 1 && i === 0 ? 'start' : pts.length > 1 && i === pts.length - 1 ? 'end' : 'middle'}">${esc(p.label)}</text>`;
+    s += `<g class="pt" data-tip="${esc(p.rec ? p.tip + REC_HINT : withHint(p.tip, p.drill))}"${p.rec ? ` data-rec="${esc(p.rec)}" tabindex="0" role="button" aria-label="${esc(`${p.label}: điểm ${f2(p.v)} – bấm để xem phiếu`)}"` : drillAttr(p.drill)}><rect x="${X(i) - half}" y="${m.t}" width="${half * 2}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}"/><circle class="mk" cx="${X(i)}" cy="${Y(p.v)}" r="4" fill="var(--series)" stroke="var(--surface)" stroke-width="2"/></g>`;
+    if ((i % k === 0 && pts.length - 1 - i >= k) || i === pts.length - 1) s += `<text aria-hidden="true" class="tick" x="${X(i)}" y="${H - 8}" text-anchor="${pts.length > 1 && i === 0 ? 'start' : pts.length > 1 && i === pts.length - 1 ? 'end' : 'middle'}">${esc(p.label)}</text>`;
   });
-  if (tg > lo && tg < hi) s += `<text class="tick halo" pointer-events="none" x="${tgLeft ? m.l + 6 : W - m.r}" y="${Y(tg) - 5}" text-anchor="${tgLeft ? 'start' : 'end'}" style="fill:var(--lv-tot-ink)">Ngưỡng Tốt ${nf1.format(tg)}</text>`; // nhãn ngưỡng vẽ sau đường & điểm để không bị che
-  const lp = pts[pts.length - 1]; s += `<text class="vlab halo" x="${X(pts.length - 1) - 6}" y="${Y(lp.v) - 10}" text-anchor="end">${f2(lp.v)}</text>`;
+  if (tg > lo && tg < hi) s += `<text aria-hidden="true" class="tick halo" pointer-events="none" x="${tgLeft ? m.l + 6 : W - m.r}" y="${Y(tg) - 5}" text-anchor="${tgLeft ? 'start' : 'end'}" style="fill:var(--lv-tot-ink)">Ngưỡng Tốt ${nf1.format(tg)}</text>`; // nhãn ngưỡng vẽ sau đường & điểm để không bị che
+  const lp = pts[pts.length - 1]; s += `<text aria-hidden="true" class="vlab halo" x="${X(pts.length - 1) - 6}" y="${Y(lp.v) - 10}" text-anchor="end">${f2(lp.v)}</text>`;
   s += `<line class="axis-l" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ih}" y2="${m.t + ih}"/></svg>`;
   el.innerHTML = s;
 }
-function stackLv(lv, n, h = 10, cls = '') {
-  return `<div class="stack ${cls}" style="height:${h}px">` + LEVELS.map(L => lv[L.key] ? `<span style="flex:${lv[L.key]} 1 0;background:var(--lv-${L.key})" data-tip="${esc(`<b>${L.name}</b><br>${nf0.format(lv[L.key])} phiếu · ${pct(lv[L.key], n)}`)}"></span>` : '').join('') + `</div>`;
+// drillOf(key) → mục danh sách chi tiết của đoạn xếp loại đó (bấm được); tab: false – không nhận tiêu điểm bàn phím (đã có lối khác).
+function stackLv(lv, n, h = 10, cls = '', drillOf = null, tab = true) {
+  return `<div class="stack ${cls}" style="height:${h}px">` + LEVELS.map(L => { if (!lv[L.key]) return ''; const d = drillOf ? drillOf(L.key) : null; return `<span style="flex:${lv[L.key]} 1 0;background:var(--lv-${L.key})" data-tip="${esc(withHint(`<b>${L.name}</b><br>${nf0.format(lv[L.key])} phiếu · ${pct(lv[L.key], n)}`, d))}"${drillAttr(d, { tab })}></span>`; }).join('') + `</div>`;
 }
 function hexToRgb(h) { const x = parseInt(h.slice(1), 16); return [x >> 16 & 255, x >> 8 & 255, x & 255]; }
 function seqColor(t) {
@@ -2242,6 +2289,44 @@ function spark(vals) {
   return `<svg width="${W}" height="${H}" aria-hidden="true"><path d="${vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join('')}" fill="none" stroke="var(--series)" stroke-width="1.6" stroke-linejoin="round"/><circle cx="${X(vals.length - 1)}" cy="${Y(vals[vals.length - 1])}" r="3" fill="var(--series)"/></svg>`;
 }
 
+/* ======================= Bấm biểu đồ → danh sách chi tiết ======================= */
+// Phần tử bấm được của biểu đồ (cột, điểm, ô bản đồ nhiệt, đoạn phân loại, thẻ số liệu…) mang data-drill = khóa trong DRILL:
+// { ctx – tên biểu đồ, title – mốc / nhóm đã bấm, recs – ĐÚNG các phiếu tạo nên con số đang hiển thị (số tiết, số phiếu, điểm trong
+// danh sách khớp với cột / ô đã bấm), scope? – phạm vi (mặc định: kỳ + bộ lọc đang chọn), note?, metric? – { label, get, fmt }: điểm
+// một tiêu chí / lĩnh vực của từng phiếu, sort? – 'date' (mặc định: ngày dạy mới nhất trước, trong ngày theo tiết) | 'metric' |
+// 'avg' (thấp → cao) }. DRILL làm mới mỗi lần vẽ (renderAll); panel đang mở giữ bản của mục đã bấm (PDRILL) nên lần vẽ sau (dữ liệu
+// mới, đổi cỡ màn hình) không ảnh hưởng danh sách đang xem.
+let DRILL = new Map(), drillSeq = 0;
+const DRILL_HINT = '<br><span class="tm">Bấm để xem danh sách</span>', REC_HINT = '<br><span class="tm">Bấm để xem phiếu</span>';
+const withHint = (tip, d) => (d?.recs?.length ? tip + DRILL_HINT : tip);
+// cell: ô bảng – giữ vai trò ô, đọc số trong ô kèm câu gợi ý; tab: false – chỉ bấm bằng chuột / chạm (phần tử đó đã có lối bàn phím
+// khác cùng nội dung, tránh hàng trăm điểm dừng Tab) nên không gắn vai trò nút. label: true – phần tử không có chữ (cột, điểm, đoạn
+// màu): tên đọc = mốc + số tiết/phiếu; false – phần tử có chữ (thẻ số liệu, dòng…): tên lấy từ chính nội dung hiển thị (đủ nhãn và số
+// liệu), hint thêm câu “Bấm để xem danh sách chi tiết” (#drillHint) – bỏ khi title của phần tử đã có câu đó.
+function drillAttr(d, { cell = false, tab = true, label = true, hint = !label } = {}) {
+  if (!d?.recs?.length) return '';
+  const id = 'd' + ++drillSeq; DRILL.set(id, d);
+  if (!tab) return ` data-drill="${id}"`;
+  if (cell) return ` data-drill="${id}" tabindex="0" aria-describedby="drillHint"`;
+  return ` data-drill="${id}" tabindex="0" role="button"${label ? ` aria-label="${esc(`${d.title}${d.say ? ' · ' + d.say : ''}: ${tpTxt(nLes(d.recs), d.recs.length)} – bấm để xem danh sách`)}"` : ''}${hint ? ' aria-describedby="drillHint"' : ''}`;
+}
+// Mức điểm một tiêu chí – như critStats: ≤ 2 · 3 · 4 · 5.
+const critBucket = v => (v == null ? null : v <= 2 ? 'low' : v < 4 ? 's3' : v < 5 ? 's4' : 's5');
+const critMetric = (k, j = k.j) => ({ label: k.code, get: r => r.scores[j] ?? null, fmt: v => (v == null ? '–' : `${String(v).replace('.', ',')} điểm`) });
+const domMetric = d => ({ label: `Lĩnh vực ${ROMAN[d]}`, get: r => r.dom[d] ?? null, fmt: f2 });
+// Đoạn / ô phân loại (Tốt, Đạt…) của một tập phiếu → các phiếu xếp loại đó.
+const lvDrill = (ctx, list, extra = {}) => key => {
+  const recs = list.filter(r => r.level === key);
+  return { ctx, title: `Xếp loại ${LVMAP[key].name}`, recs, share: { name: LVMAP[key].name, n: recs.length, of: list.length },
+    note: `${nf0.format(recs.length)}/${nf0.format(list.length)} phiếu (${pct(recs.length, list.length)}) xếp loại ${LVMAP[key].name}.`, ...extra };
+};
+// Phạm vi ghi dưới tiêu đề panel: kỳ + các bộ lọc đang chọn.
+function drillScope(R = periodRange(), label = PERIOD_LABEL[S.f.period]) {
+  const f = S.f;
+  return [`${label}: ${fmtD(R.a)}${+R.a !== +R.b ? ' – ' + fmtD(R.b) : ''}`, f.group, f.subject && `Môn ${f.subject}`,
+    f.grade && (/^khối/i.test(f.grade) ? f.grade : `Khối ${f.grade}`), f.obs && (f.obs === 'bgh' ? 'Ban Giám hiệu dự' : 'Tổ chuyên môn dự'), f.q && `Tìm “${f.q}”`].filter(Boolean).join(' · ');
+}
+
 /* ======================= Render ======================= */
 function ctx() {
   const R = periodRange(), P = prevRange(R);
@@ -2251,6 +2336,7 @@ function ctx() {
 function renderAll() {
   syncFilterUI();
   if (!S.loadedAt) return;
+  DRILL = new Map();
   const c = ctx();
   const tabbed = S.vkind !== 'school' && S.vkind !== 'person';
   const obsL = obsFiltered(c.R), nPeople = peopleList(c.R).length;
@@ -2302,24 +2388,32 @@ function renderOverview(c) {
   const cov = coverage(c.covList);
   const bgh = c.cur.filter(r => r.isBGH).length, bghP = c.prev ? c.prev.filter(r => r.isBGH).length : null;
   const tốt = A.n ? pctN(A.lv.tot, A.n) : null, tốtP = B && B.n ? pctN(B.lv.tot, B.n) : null;
-  const kpi = (icon, lb, val, sub, accent, tip) => `<div class="card kpi${accent ? ' accent' : ''}"${tip ? ` title="${esc(tip)}"` : ''}><div class="lb"><i>${icon}</i>${lb}</div><div class="v">${val}</div><div class="sub">${sub || '&nbsp;'}</div></div>`;
+  // d: mục danh sách chi tiết của thẻ (bấm để xem); go: tab mở khi bấm (thẻ độ phủ)
+  const kpi = (icon, lb, val, sub, accent, tip, d, go) => `<div class="card kpi${accent ? ' accent' : ''}"${tip ? ` title="${esc(tip)}"` : ''}${go ? ` data-go="${go}" tabindex="0" role="button"` : drillAttr(d, { label: false, hint: false })}><div class="lb"><i>${icon}</i>${lb}</div><div class="v">${val}</div><div class="sub">${sub || '&nbsp;'}</div></div>`;
   const span = Math.round((c.R.b - c.R.a) / DAY) + 1;
+  const KX = 'Tổng quan', tipD = (t, recs) => (recs.length ? `${t} · Bấm để xem danh sách` : t); // chỉ hứa “bấm” khi có danh sách
   const nTk = new Set(c.cur.map(r => r.tk)).size;
 
   v.innerHTML = `
   <div class="kpis">
     ${kpi(ICON.doc, 'Tiết đã dự giờ', nf0.format(A.nl), subTP(A.n, B && deltaHTML(A.nl, B.nl), `${nf0.format(nTk)} GV được dự`), true,
-      `Số tiết thực tế được dự giờ: các phiếu cùng giáo viên dạy, ngày dạy, lớp và tiết tính là 1 tiết. Số phiếu: mỗi người dự nộp 1 phiếu (một tiết có 2 người dự là 2 phiếu).`)}
-    ${kpi(ICON.cal, 'Hôm nay', nf0.format(nToday) + '<small>tiết</small>', `Tuần này: <b>${nf0.format(nWk)}</b> tiết`, false,
-      `Hôm nay: ${tpTxt(nToday, wkT.length)} · Tuần này: ${tpTxt(nWk, wk.length)}`)}
-    ${kpi(ICON.star, 'Điểm trung bình', A.avg != null ? f2(A.avg) + '<small>/5</small>' : '–', A.n ? ((B && B.n && deltaHTML(A.avg, B.avg, { mode: 'abs' })) || (lvB?.avg != null ? `TB toàn cấp ${esc(capLabel(S.vcap))}: <b>${fB(lvB, lvB.avg)}</b>` : '') || (CFG.SHOW_TOTAL ? `≈ ${nf1.format(A.total)}/${Math.round(A.max)} điểm mỗi phiếu` : '')) : '')}
-    ${kpi(ICON.award, 'Tỷ lệ giờ dạy Tốt', tốt != null ? nf0.format(Math.round(tốt)) + '<small>%</small>' : '–', A.n ? (tốtP != null ? deltaHTML(tốt, tốtP, { mode: 'pp' }) : `${nf0.format(A.lv.tot)}/${nf0.format(A.n)} phiếu`) : '')}
-    ${kpi(ICON.users, 'GV đã được dự giờ', S.staffOk ? `${nf0.format(cov.done)}<small>/${nf0.format(cov.total)}</small>` : nf0.format(new Set(c.cur.map(r => r.tk)).size), S.staffOk ? `Độ phủ <b>${pct(cov.done, cov.total)}</b> · còn ${nf0.format(cov.total - cov.done)} GV chưa dự` : 'Chưa đọc được DS nhân sự')}
-    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số phiếu`, false, 'Số phiếu thành viên Ban Giám hiệu đi dự giờ (phiếu gửi hộ tính cho người được ghi ở ô người dự)')}
+      tipD(`Số tiết thực tế được dự giờ: các phiếu cùng giáo viên dạy, ngày dạy, lớp và tiết tính là 1 tiết. Số phiếu: mỗi người dự nộp 1 phiếu (một tiết có 2 người dự là 2 phiếu).`, c.cur),
+      { ctx: KX, title: 'Các tiết đã dự giờ', recs: c.cur })}
+    ${kpi(ICON.cal, 'Hôm nay', nf0.format(nToday) + '<span class="sr"> </span><small>tiết</small>', `Tuần này: <b>${nf0.format(nWk)}</b> tiết`, false,
+      `Hôm nay: ${tpTxt(nToday, wkT.length)} · Tuần này: ${tpTxt(nWk, wk.length)}${wkT.length ? ' · Bấm để xem danh sách' : ''}`,
+      { ctx: KX, title: `Hôm nay, ${WD[today.getDay()]} ${fmtD(today)}`, recs: wkT, scope: drillScope({ a: today, b: today }, 'Hôm nay') })}
+    ${kpi(ICON.star, 'Điểm trung bình', A.avg != null ? f2(A.avg) + '<small>/5</small>' : '–', A.n ? ((B && B.n && deltaHTML(A.avg, B.avg, { mode: 'abs' })) || (lvB?.avg != null ? `TB toàn cấp ${esc(capLabel(S.vcap))}: <b>${fB(lvB, lvB.avg)}</b>` : '') || (CFG.SHOW_TOTAL ? `≈ ${nf1.format(A.total)}/${Math.round(A.max)} điểm mỗi phiếu` : '')) : '', false,
+      A.n ? 'Bấm để xem các phiếu, điểm từ thấp đến cao' : '', { ctx: KX, title: 'Điểm các phiếu (thấp → cao)', recs: c.cur, sort: 'avg' })}
+    ${kpi(ICON.award, 'Tỷ lệ giờ dạy Tốt', tốt != null ? esc(pct(A.lv.tot, A.n)).replace(/%$/, '<small>%</small>') : '–', A.n ? (tốtP != null ? deltaHTML(tốt, tốtP, { mode: 'pp' }) : `${nf0.format(A.lv.tot)}/${nf0.format(A.n)} phiếu`) : '', false,
+      A.lv.tot ? `${nf0.format(A.lv.tot)}/${nf0.format(A.n)} phiếu xếp loại Tốt · Bấm để xem danh sách` : '', lvDrill(KX, c.cur)('tot'))}
+    ${kpi(ICON.users, 'GV đã được dự giờ', S.staffOk ? `${nf0.format(cov.done)}<small>/${nf0.format(cov.total)}</small>` : nf0.format(new Set(c.cur.map(r => r.tk)).size), S.staffOk ? `Độ phủ <b>${pct(cov.done, cov.total)}</b> · còn ${nf0.format(cov.total - cov.done)} GV chưa dự` : 'Chưa đọc được DS nhân sự', false,
+      S.staffOk ? 'Bấm để xem độ phủ dự giờ theo tổ và danh sách giáo viên chưa được dự giờ' : 'Bấm để mở thẻ Dự giờ & độ phủ', null, 'coverage')}
+    ${kpi(ICON.eye, 'Lượt BGH dự giờ', nf0.format(bgh), (B && deltaHTML(bgh, bghP)) || `Chiếm ${pct(bgh, A.n)} tổng số phiếu`, false, tipD('Số phiếu thành viên Ban Giám hiệu đi dự giờ (phiếu gửi hộ tính cho người được ghi ở ô người dự)', c.cur.filter(r => r.isBGH)),
+      { ctx: KX, title: 'Lượt BGH dự giờ', recs: c.cur.filter(r => r.isBGH) })}
   </div>
   <div class="grid" style="margin-top:16px">
     <div class="card s8"><div class="card-hd"><div><h2 id="tsTitle"></h2><p id="tsSub"></p></div></div><div class="chart" id="chTs"></div></div>
-    <div class="card s4"><div class="card-hd"><div><h2>Phân loại giờ dạy</h2><p>Theo điểm TB/tiêu chí của mỗi phiếu</p></div></div><div id="lvBox"></div></div>
+    <div class="card s4"><div class="card-hd"><div><h2>Phân loại giờ dạy</h2><p>Theo điểm TB/tiêu chí của mỗi phiếu · bấm một loại để xem danh sách</p></div></div><div id="lvBox"></div></div>
     <div class="card s7"><div class="card-hd"><div>${S.vkind === 'to' ? '<h2>Theo giáo viên trong tổ</h2><p>Bấm một dòng để xem hồ sơ dự giờ của giáo viên</p>' : '<h2>Theo tổ chuyên môn</h2><p>Tiết được dự, phiếu, điểm: theo tổ của giáo viên dạy · Lượt đi dự: số phiếu giáo viên trong tổ đi dự giờ (gửi hộ: tính cho người được ghi) · bấm một dòng để lọc theo tổ (tổ chưa có tiết được dự: mở tab “Giáo viên đi dự giờ” của tổ)</p>'}</div></div><div id="grpBox"></div></div>
     <div class="card s5"><div class="card-hd"><div><h2 id="trTitle">Xu hướng điểm trung bình</h2><p id="trSub"></p></div></div><div class="chart" id="chTr"></div></div>
     <div class="card s6"><div class="card-hd"><div><h2>Giờ dạy cần quan tâm</h2><p>Xếp loại ${[...WATCH_LV].map(k => LVMAP[k].name).join('/')} hoặc có tiêu chí ≤ ${LOW_SCORE} điểm</p></div></div><div id="watchBox"></div></div>
@@ -2329,28 +2423,29 @@ function renderOverview(c) {
   // Chuỗi thời gian
   const ts = $('#chTs');
   if (span === 1) {
-    $('#tsTitle').textContent = 'Số tiết dự giờ theo tiết học'; $('#tsSub').textContent = fmtD(c.R.a);
+    $('#tsTitle').textContent = 'Số tiết dự giờ theo tiết học'; $('#tsSub').textContent = `${fmtD(c.R.a)} · bấm vào cột để xem danh sách tiết`;
     const g = groupBy(c.cur, 'period');
     const keys = [...g.keys()].sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99));
-    columnChart(ts, keys.map(k => { const a = agg(g.get(k)); return { label: k.replace('Tiết ', 'T'), v: a.nl, tip: `<b>${esc(k)}</b><br>${tpTxt(a.nl, a.n)} · TB ${f2(a.avg)}` }; }), { aria: 'Số tiết dự giờ theo tiết' });
+    columnChart(ts, keys.map(k => { const l = g.get(k), a = agg(l); return { label: k.replace('Tiết ', 'T'), v: a.nl, tip: `<b>${esc(k)}</b><br>${tpTxt(a.nl, a.n)} · TB ${f2(a.avg)}`, drill: { ctx: 'Số tiết dự giờ theo tiết học', title: `${k} · ${WD[c.R.a.getDay()]}, ${fmtD(c.R.a)}`, recs: l } }; }), { aria: 'Số tiết dự giờ theo tiết' });
   } else {
     const weekly = span > 92;
     $('#tsTitle').textContent = weekly ? 'Số tiết dự giờ theo tuần' : 'Số tiết dự giờ theo ngày';
-    $('#tsSub').textContent = `${fmtD(c.R.a)} – ${fmtD(c.R.b)} · di chuột lên cột để xem chi tiết`;
+    $('#tsSub').textContent = `${fmtD(c.R.a)} – ${fmtD(c.R.b)} · di chuột lên cột để xem số liệu, bấm vào cột để xem danh sách tiết`;
     const pts = [];
     if (weekly) {
       const g = groupBy(c.cur, r => +mondayOf(r.day));
-      for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
+      for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}`, drill: { ctx: 'Số tiết dự giờ theo tuần', title: `Tuần ${fmtD(d)} – ${fmtD(addDays(d, 6))}`, recs: l } }); }
     } else {
       const g = groupBy(c.cur, r => +r.day);
-      for (let d = new Date(c.R.a); d <= c.R.b; d = addDays(d, 1)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}` }); }
+      for (let d = new Date(c.R.a); d <= c.R.b; d = addDays(d, 1)) { const l = g.get(+d) || []; const a = agg(l); pts.push({ label: fmtDM(d), v: a.nl, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>${tpTxt(a.nl, a.n)}${a.n ? ' · TB ' + f2(a.avg) : ''}${a.n ? `<br><span class="tm">${LEVELS.map(l => `${l.name} ${a.lv[l.key]}`).join(' · ')}</span>` : ''}`, drill: { ctx: 'Số tiết dự giờ theo ngày', title: `${WD[d.getDay()]}, ${fmtD(d)}`, recs: l } }); }
     }
     columnChart(ts, pts, { aria: 'Số tiết dự giờ theo thời gian' });
   }
 
   // Phân loại
-  $('#lvBox').innerHTML = A.n ? `${stackLv(A.lv, A.n, 28, 'lvbig')}
-    <div class="lvlist">${LEVELS.map(L => `<div class="lvitem"><span class="lv lv-${L.key}">${L.name}</span><div class="n num">${nf0.format(A.lv[L.key])}<small>${pct(A.lv[L.key], A.n)}</small></div></div>`).join('')}</div>` : emptyHTML();
+  const lvD = lvDrill('Phân loại giờ dạy', c.cur);
+  $('#lvBox').innerHTML = A.n ? `${stackLv(A.lv, A.n, 28, 'lvbig', lvD, false)}
+    <div class="lvlist">${LEVELS.map(L => `<div class="lvitem"${drillAttr(lvD(L.key), { label: false })}><span class="lv lv-${L.key}">${L.name}</span><div class="n num">${nf0.format(A.lv[L.key])}<span class="sr"> phiếu, </span><small>${pct(A.lv[L.key], A.n)}</small></div></div>`).join('')}</div>` : emptyHTML();
 
   // Theo tổ (khung nhìn một tổ: theo giáo viên trong tổ)
   if (S.vkind === 'to') {
@@ -2368,14 +2463,15 @@ function renderOverview(c) {
   const tr = $('#chTr');
   const weeklyTr = span > 21;
   $('#trTitle').textContent = weeklyTr ? 'Điểm trung bình theo tuần' : 'Điểm trung bình theo ngày';
-  $('#trSub').textContent = 'Thang 5 điểm · đường nét đứt là ngưỡng xếp loại Tốt';
+  $('#trSub').textContent = 'Thang 5 điểm · đường nét đứt là ngưỡng xếp loại Tốt · bấm vào một điểm để xem danh sách';
+  const trX = weeklyTr ? 'Điểm trung bình theo tuần' : 'Điểm trung bình theo ngày';
   const tp = [];
   if (weeklyTr) {
     const g = groupBy(c.cur, r => +mondayOf(r.day));
-    for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d); if (l) { const a = agg(l); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); } }
+    for (let d = mondayOf(c.R.a); d <= c.R.b; d = addDays(d, 7)) { const l = g.get(+d); if (l) { const a = agg(l); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>Tuần ${fmtDM(d)} – ${fmtDM(addDays(d, 6))}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>`, drill: { ctx: trX, title: `Tuần ${fmtD(d)} – ${fmtD(addDays(d, 6))}`, recs: l, say: `TB ${f2(a.avg)}` } }); } }
   } else {
     const g = groupBy(c.cur, r => +r.day);
-    [...g.keys()].sort((a, b) => a - b).forEach(k => { const d = new Date(k), a = agg(g.get(k)); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>` }); });
+    [...g.keys()].sort((a, b) => a - b).forEach(k => { const d = new Date(k), l = g.get(k), a = agg(l); tp.push({ label: fmtDM(d), v: a.avg, tip: `<b>${WD[d.getDay()]}, ${fmtD(d)}</b><br>TB ${f2(a.avg)} · ${tpTxt(a.nl, a.n)}<br><span class="tm">Tỷ lệ Tốt ${pct(a.lv.tot, a.n)}</span>`, drill: { ctx: trX, title: `${WD[d.getDay()]}, ${fmtD(d)}`, recs: l, say: `TB ${f2(a.avg)}` } }); });
   }
   lineChart(tr, tp, { aria: 'Xu hướng điểm trung bình' });
 
@@ -2406,44 +2502,52 @@ function renderCriteria(c) {
   const weakSet = new Set(weak.map(k => k.code));
   const order = S.critSort === 'asc' ? cs.slice().sort((a, b) => a.avg - b.avg) : cs;
   const bucketTip = (k, key, lb) => `<b>${k.code} · ${esc(k.short)}</b><br>${lb}: ${nf0.format(k.b[key])} phiếu (${pct(k.b[key], k.n)})`;
-  const row = k => `<div class="crit-row${weakSet.has(k.code) ? ' weak' : ''}" data-tip="${esc(`<b>${k.code}.</b> ${esc(k.full)}<br><span class='tm'>TB ${f2(k.avg)} · ${pct(k.b.s5, k.n)} đạt 5 điểm</span>`)}">
+  // Bấm dòng: mọi phiếu có điểm tiêu chí đó (điểm thấp trước); bấm một đoạn màu: các phiếu đạt đúng mức điểm đó.
+  const CX = 'Phân bố điểm theo tiêu chí';
+  const critD = k => ({ ctx: CX, title: `${k.code}. ${k.short}`, recs: c.cur.filter(r => r.scores[k.j] != null), metric: critMetric(k), sort: 'metric' });
+  const row = k => { const dr = critD(k); return `<div class="crit-row${weakSet.has(k.code) ? ' weak' : ''}" data-tip="${esc(withHint(`<b>${k.code}.</b> ${esc(k.full)}<br><span class='tm'>TB ${f2(k.avg)} · ${pct(k.b.s5, k.n)} đạt 5 điểm</span>`, dr))}"${drillAttr(dr, { label: false })}>
       <div class="cl"><b>${k.code}</b><span>${esc(k.short)}</span></div>
-      <div class="stack">${[['low', 'lv-nguy', '≤ 2 điểm'], ['s3', 'lv-chua', '3 điểm'], ['s4', 'lv-dat', '4 điểm'], ['s5', 'lv-tot', '5 điểm']].map(([key, col, lb]) => k.b[key] ? `<span style="flex:${k.b[key]} 1 0;background:var(--${col})" data-tip="${esc(bucketTip(k, key, lb))}"></span>` : '').join('')}</div>
-      <div class="av2">${f2(k.avg)}</div></div>`;
+      <div class="stack">${[['low', 'lv-nguy', '≤ 2 điểm'], ['s3', 'lv-chua', '3 điểm'], ['s4', 'lv-dat', '4 điểm'], ['s5', 'lv-tot', '5 điểm']].map(([key, col, lb]) => { if (!k.b[key]) return ''; const d = { ctx: CX, title: `${k.code}. ${k.short} · ${lb}`, recs: c.cur.filter(r => critBucket(r.scores[k.j]) === key), metric: critMetric(k) }; return `<span style="flex:${k.b[key]} 1 0;background:var(--${col})" data-tip="${esc(withHint(bucketTip(k, key, lb), d))}"${drillAttr(d, { tab: false })}></span>`; }).join('')}</div>
+      <div class="av2">${f2(k.avg)}</div></div>`; };
   let body = '';
   if (S.critSort === 'asc') body = order.map(row).join('');
   else for (let d = 1; d <= 5; d++) { const ks = order.filter(k => k.d === d); if (ks.length) body += `<div class="dom-hd"><span>${ROMAN[d]}. ${DOMAINS[d]}</span><span>TB ${f2(domAvg(c.cur, d))}</span></div>` + ks.map(row).join(''); }
 
   // Heatmap tổ × lĩnh vực
   const groups = [...groupBy(c.cur, 'tg')].sort((a, b) => gOrd(a[0]) - gOrd(b[0]) || a[0].localeCompare(b[0], 'vi'));
-  const cells = groups.map(([g, l]) => [g, l.length, [1, 2, 3, 4, 5].map(d => domAvg(l, d)), nLes(l)]);
+  const cells = groups.map(([g, l]) => [g, l.length, [1, 2, 3, 4, 5].map(d => domAvg(l, d)), nLes(l), l]);
+  const HX = 'Điểm TB theo tổ × lĩnh vực';
   const allV = cells.flatMap(x => x[2]).filter(x => x != null);
   const lo = Math.min(...allV), hi = Math.max(...allV);
-  const heat = `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${[1, 2, 3, 4, 5].map(d => `<th class="c" title="${DOMAINS[d]}">${ROMAN[d]}</th>`).join('')}<th class="c">Chung</th></tr></thead><tbody>${cells.map(([g, n, ds, nl]) => {
+  const heat = `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${[1, 2, 3, 4, 5].map(d => `<th class="c" title="${DOMAINS[d]}">${ROMAN[d]}</th>`).join('')}<th class="c">Chung</th></tr></thead><tbody>${cells.map(([g, n, ds, nl, l]) => {
     const all = agg(c.cur.filter(r => r.tg === g)).avg;
-    return `<tr><td class="rh">${esc(g)}<small>${tpTxt(nl, n)}</small></td>${ds.map((x, i) => { if (x == null) return '<td class="na">–</td>'; const col = seqColor(hi > lo ? (x - lo) / (hi - lo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(g)}</b> · ${ROMAN[i + 1]}. ${DOMAINS[i + 1]}<br>TB ${f2(x)} · ${tpTxt(nl, n)}`)}">${f2(x)}</td>`; }).join('')}<td class="c score">${f2(all)}</td></tr>`;
+    return `<tr><td class="rh"${drillAttr({ ctx: HX, title: g, recs: l }, { cell: true })}>${esc(g)}<small>${tpTxt(nl, n)}</small></td>${ds.map((x, i) => { if (x == null) return '<td class="na">–</td>'; const col = seqColor(hi > lo ? (x - lo) / (hi - lo) : 0.5); const d = { ctx: HX, title: `${g} · ${ROMAN[i + 1]}. ${DOMAINS[i + 1]}`, recs: l, metric: domMetric(i + 1), sort: 'metric' }; return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(withHint(`<b>${esc(g)}</b> · ${ROMAN[i + 1]}. ${DOMAINS[i + 1]}<br>TB ${f2(x)} · ${tpTxt(nl, n)}`, d))}"${drillAttr(d, { cell: true })}>${f2(x)}</td>`; }).join('')}<td class="c score"${drillAttr({ ctx: HX, title: `${g} · điểm chung`, recs: l, sort: 'avg' }, { cell: true })}>${f2(all)}</td></tr>`;
   }).join('')}</tbody></table></div><div class="scale"><span>${f2(lo)}</span><span class="g" style="background:linear-gradient(90deg,${seqColor(0).bg},${seqColor(.5).bg},${seqColor(1).bg})"></span><span>${f2(hi)}</span><span style="margin-left:8px">I–V: ${[1, 2, 3, 4, 5].map(d => `${ROMAN[d]} ${DOMAINS[d]}`).join(' · ')}</span></div>`;
 
   // Môn học – dot plot
-  const subs = [...groupBy(c.cur, 'subject')].map(([s, l]) => ({ s, n: l.length, nl: nLes(l), avg: agg(l).avg })).sort((a, b) => b.avg - a.avg);
+  const subs = [...groupBy(c.cur, 'subject')].map(([s, l]) => ({ s, l, n: l.length, nl: nLes(l), avg: agg(l).avg })).sort((a, b) => b.avg - a.avg);
   const sLo = Math.min(3.5, Math.floor(Math.min(...subs.map(x => x.avg)) * 2) / 2), sHi = 5;
   const xp = v => (v - sLo) / (sHi - sLo) * 100;
   const schoolAvg = agg(c.cur).avg;
   const ticks = []; for (let t = sLo; t <= sHi + 1e-9; t += 0.5) ticks.push(t);
-  const dots = `<div class="legend" style="margin-bottom:10px"><span style="--c:var(--series)">Điểm TB môn</span><span style="--c:var(--muted)">TB chung ${f2(schoolAvg)} (vạch dọc)</span></div><div class="dots">${subs.map(x => `<div class="dot-row" data-tip="${esc(`<b>${esc(x.s)}</b><br>TB ${f2(x.avg)} · ${tpTxt(x.nl, x.n)}`)}"><div class="nm">${esc(x.s)}</div><div class="tr">${ticks.map(t => `<span class="gl" style="left:${xp(t)}%"></span>`).join('')}<span class="gl" style="left:${xp(schoolAvg)}%;background:var(--muted);width:2px"></span><i style="left:${xp(x.avg)}%"></i></div><div class="vv"><b>${f2(x.avg)}</b> <small>· ${x.nl}</small></div></div>`).join('')}
+  const dots = `<div class="legend" style="margin-bottom:10px"><span style="--c:var(--series)">Điểm TB môn</span><span style="--c:var(--muted)">TB chung ${f2(schoolAvg)} (vạch dọc)</span></div><div class="dots">${subs.map(x => { const d = { ctx: 'Điểm TB theo môn học', title: x.s || 'Không ghi môn', recs: x.l }; return `<div class="dot-row" data-tip="${esc(withHint(`<b>${esc(x.s)}</b><br>TB ${f2(x.avg)} · ${tpTxt(x.nl, x.n)}`, d))}"${drillAttr(d, { label: false })}><div class="nm">${esc(x.s)}</div><div class="tr">${ticks.map(t => `<span class="gl" style="left:${xp(t)}%"></span>`).join('')}<span class="gl" style="left:${xp(schoolAvg)}%;background:var(--muted);width:2px"></span><i style="left:${xp(x.avg)}%"></i></div><div class="vv"><b>${f2(x.avg)}</b> <small>· ${x.nl}</small></div></div>`; }).join('')}
     <div class="dot-axis"><span></span><div class="ax">${ticks.map(t => `<span style="left:${xp(t)}%">${nf1.format(t)}</span>`).join('')}</div><span></span></div></div>`;
 
   v.innerHTML = `
-  <div class="domains">${[1, 2, 3, 4, 5].map(d => { const a = domAvg(c.cur, d), b = c.prev && c.prev.length ? domAvg(c.prev, d) : null; return `<div class="card dom"><div class="rn">${ROMAN[d]}</div><div class="nm">${DOMAINS[d]}</div><div class="v">${f2(a)}<small>/5</small></div><div class="meter"><div style="width:${(a || 0) / 5 * 100}%"></div></div><div class="sub ts" style="margin-top:6px">${b != null ? deltaHTML(a, b, { mode: 'abs' }) : '&nbsp;'}</div></div>`; }).join('')}</div>
+  <div class="domains">${[1, 2, 3, 4, 5].map(d => { const a = domAvg(c.cur, d), b = c.prev && c.prev.length ? domAvg(c.prev, d) : null; const dr = { ctx: 'Điểm theo lĩnh vực', title: `${ROMAN[d]}. ${DOMAINS[d]}`, recs: c.cur.filter(r => r.dom[d] != null), metric: domMetric(d), sort: 'metric' };
+    return `<div class="card dom"${dr.recs.length ? ` title="${esc(`${ROMAN[d]}. ${DOMAINS[d]} · bấm để xem các phiếu, điểm lĩnh vực từ thấp đến cao`)}"` : ''}${drillAttr(dr, { label: false, hint: false })}><div class="rn">${ROMAN[d]}</div><div class="nm">${DOMAINS[d]}</div><div class="v">${f2(a)}<small>/5</small></div><div class="meter"><div style="width:${(a || 0) / 5 * 100}%"></div></div><div class="sub ts" style="margin-top:6px">${b != null ? deltaHTML(a, b, { mode: 'abs' }) : '&nbsp;'}</div></div>`; }).join('')}</div>
   <div class="grid" style="margin-top:16px">
-    <div class="card s8"><div class="card-hd"><div><h2>Phân bố điểm theo ${S.crit.length} tiêu chí</h2><p>Tỷ lệ phiếu theo mức điểm · số bên phải là điểm TB · <span style="color:var(--down)">chữ đỏ</span> = 5 tiêu chí thấp nhất</p></div>
+    <div class="card s8"><div class="card-hd"><div><h2>Phân bố điểm theo ${S.crit.length} tiêu chí</h2><p>Tỷ lệ phiếu theo mức điểm · số bên phải là điểm TB · <span style="color:var(--down)">chữ đỏ</span> = 5 tiêu chí thấp nhất · bấm một tiêu chí hoặc một mức điểm để xem danh sách phiếu</p></div>
       <div class="act"><div class="mini-seg" id="critSort"><button data-s="code" aria-pressed="${S.critSort === 'code'}">Theo lĩnh vực</button><button data-s="asc" aria-pressed="${S.critSort === 'asc'}">Thấp → cao</button></div></div></div>
       <div class="legend" style="margin-bottom:10px"><span style="--c:var(--lv-nguy)">≤ 2 điểm</span><span style="--c:var(--lv-chua)">3 điểm</span><span style="--c:var(--lv-dat)">4 điểm</span><span style="--c:var(--lv-tot)">5 điểm</span></div>
       ${body}</div>
     <div class="card s4"><div class="card-hd"><div><h2>5 tiêu chí cần ưu tiên cải thiện</h2><p>Điểm TB thấp nhất trong kỳ</p></div></div>
-      <div class="weak-list">${weak.map((k, i) => { const p = csP ? csP[k.j].avg : null; return `<div class="weak-item"><div class="rk">${i + 1}</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">${pct(k.b.low + k.b.s3, k.n)} phiếu chỉ đạt ≤ 3 điểm${p != null ? ' · ' + deltaHTML(k.avg, p, { mode: 'abs', label: '' }) : ''}</div></div><div class="score">${f2(k.avg)}</div></div>`; }).join('')}</div></div>
-    <div class="card s7"><div class="card-hd"><div><h2>Điểm TB theo tổ × lĩnh vực</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng)</p></div></div>${heat}</div>
-    <div class="card s5"><div class="card-hd"><div><h2>Điểm TB theo môn học</h2><p>Số sau dấu chấm là số tiết được dự · điểm TB tính trên các phiếu</p></div></div>${dots}</div>
+      <div class="weak-list">${weak.map((k, i) => { const p = csP ? csP[k.j].avg : null; const lo3 = c.cur.filter(r => { const b = critBucket(r.scores[k.j]); return b === 'low' || b === 's3'; });
+        const d = lo3.length ? { ctx: '5 tiêu chí cần ưu tiên cải thiện', title: `${k.code}. ${k.short} · ≤ 3 điểm`, recs: lo3, metric: critMetric(k), sort: 'metric',
+          note: `${nf0.format(lo3.length)}/${nf0.format(k.n)} phiếu (${pct(lo3.length, k.n)}) có ${k.code} ≤ 3 điểm · TB ${k.code} của cả ${nf0.format(k.n)} phiếu: ${f2(k.avg)}.` } : { ...critD(k), ctx: '5 tiêu chí cần ưu tiên cải thiện' };
+        return `<div class="weak-item" title="Bấm để xem danh sách phiếu"${drillAttr(d, { label: false, hint: false })}><div class="rk">${i + 1}</div><div><div class="ttl">${k.code}. ${esc(k.short)}</div><div class="ds">${pct(k.b.low + k.b.s3, k.n)} phiếu chỉ đạt ≤ 3 điểm${p != null ? ' · ' + deltaHTML(k.avg, p, { mode: 'abs', label: '' }) : ''}</div></div><div class="score">${f2(k.avg)}</div></div>`; }).join('')}</div></div>
+    <div class="card s7"><div class="card-hd"><div><h2>Điểm TB theo tổ × lĩnh vực</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng) · bấm một ô để xem danh sách phiếu</p></div></div>${heat}</div>
+    <div class="card s5"><div class="card-hd"><div><h2>Điểm TB theo môn học</h2><p>Số sau dấu chấm là số tiết được dự · điểm TB tính trên các phiếu · bấm một môn để xem danh sách</p></div></div>${dots}</div>
   </div>`;
 }
 
@@ -2663,8 +2767,8 @@ function monthPts(list, R, unit, count = l => l.length) {
   const months = []; for (let d = new Date(a); d <= b; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
   const multiY = months.length && months[0].getFullYear() !== months[months.length - 1].getFullYear();
   return months.map(m => {
-    const n = count(list.filter(r => r.day.getFullYear() === m.getFullYear() && r.day.getMonth() === m.getMonth()));
-    return { label: `T${m.getMonth() + 1}${multiY ? '/' + String(m.getFullYear()).slice(2) : ''}`, v: n, tip: `<b>Tháng ${m.getMonth() + 1}/${m.getFullYear()}</b><br>${n} ${unit}` };
+    const recs = list.filter(r => r.day.getFullYear() === m.getFullYear() && r.day.getMonth() === m.getMonth()), n = count(recs);
+    return { label: `T${m.getMonth() + 1}${multiY ? '/' + String(m.getFullYear()).slice(2) : ''}`, v: n, tip: `<b>Tháng ${m.getMonth() + 1}/${m.getFullYear()}</b><br>${n} ${unit}`, tl: `Tháng ${m.getMonth() + 1}/${m.getFullYear()}`, recs };
   });
 }
 // Biểu đồ radar 5 lĩnh vực: GV (đường đậm, tô nhạt) so với TB phạm vi (nét đứt). Thang từ mức thấp nhất (làm tròn 0,5) đến 5.
@@ -2776,7 +2880,7 @@ function renderPerson(v, q, c) {
     <div class="card s4"><div class="lk-role"><i>${ROLE_ICON.tau}</i><div>Vai trò: người được dự giờ<span>Chất lượng giảng dạy – số tiết được dự</span></div></div>
       <div class="lk-big">${nf0.format(tauN)}<small>tiết${tau.length !== tauN ? ` · ${nf0.format(tau.length)} phiếu` : ''}</small></div><div class="lk-sub">${sub(pT, 'tiết')}</div><div class="chart" id="lkTauM"></div></div>
     <div class="card s4 lk-score"><div class="lk-role"><i>${ROLE_ICON.star}</i><div>Điểm trung bình cá nhân<span>Chỉ tính từ các tiết được dự giờ</span></div></div>
-      ${avg != null ? `<div class="lk-big">${f2(avg)}<small>/ 5</small></div><div class="lk-sub">${lvChip(levelOf(avg))} &nbsp;TB ${esc(cmp)}: <b>${f2(B.avg)}</b> (${signed(avg - B.avg)})</div>${stackLv(lv, tau.length, 10)}<div class="lk-sub" style="margin-top:8px">${LEVELS.map(l => `${l.name} ${lv[l.key]}`).join(' · ')}</div>`
+      ${avg != null ? `<div class="lk-big">${f2(avg)}<small>/ 5</small></div><div class="lk-sub">${lvChip(levelOf(avg))} &nbsp;TB ${esc(cmp)}: <b>${f2(B.avg)}</b> (${signed(avg - B.avg)})</div>${stackLv(lv, tau.length, 10, '', lvDrill('Xếp loại các tiết được dự', tau, { scope: `${q.name}${q.group ? ' · ' + q.group : ''} · ${drillScope(R).split(' · ')[0]}` }))}<div class="lk-sub" style="margin-top:8px">${LEVELS.map(l => `${l.name} ${lv[l.key]}`).join(' · ')}</div>`
         : `<div class="lk-big">–</div><div class="lk-empty"><b>Chưa có tiết được dự giờ trong kỳ.</b> Điểm cá nhân chỉ tính từ các tiết giáo viên được dự – các phiếu giáo viên chấm khi đi dự giờ (${nf0.format(obs.length)} lượt) không tính vào điểm cá nhân.</div>`}</div>
     <div class="card s5"><div class="card-hd"><div><h2>Kết quả theo lĩnh vực</h2><p>Điểm TB cá nhân theo 5 lĩnh vực so với TB ${esc(cmp)}</p></div></div>
       <div class="radar" id="lkRadar"></div>
@@ -2787,9 +2891,12 @@ function renderPerson(v, q, c) {
     <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các lượt đi dự giờ (${nf0.format(obs.length)} phiếu)</h2><p>Phiếu giáo viên đã chấm khi dự giờ đồng nghiệp · bấm một dòng để xem phiếu</p></div></div>${table(obs, 'obs')}</div>
     <div class="card s12 lk-list"><div class="card-hd"><div><h2>Danh sách các tiết được dự giờ (${tpTxt(tauN, tau.length)})</h2><p>Mỗi dòng là một phiếu – tiết có nhiều người dự sẽ có nhiều dòng · bấm một dòng để xem phiếu</p></div></div>${table(tau, 'tau')}</div>
   </div>`;
-  if (obs.length) columnChart($('#lkObsM'), monthPts(obs, R, 'lượt đi dự'), { height: 170, aria: 'Số lượt đi dự giờ theo tháng' });
+  // Bấm một cột tháng → các phiếu của tháng đó (trong kỳ đang chọn) – lượt đi dự / tiết được dự của người này.
+  const who = `${q.name}${q.group ? ' · ' + q.group : ''}`, perTxt = drillScope(R).split(' · ')[0];
+  const mDrill = (pts, ctx) => pts.map(p => ({ ...p, drill: { ctx, title: `${p.tl} · ${q.name}`, recs: p.recs, scope: `${who} · ${perTxt}` } }));
+  if (obs.length) columnChart($('#lkObsM'), mDrill(monthPts(obs, R, 'lượt đi dự'), 'Lượt đi dự giờ theo tháng'), { height: 170, aria: 'Số lượt đi dự giờ theo tháng' });
   else $('#lkObsM').innerHTML = emptyHTML('Chưa đi dự giờ tiết nào trong kỳ đang chọn.');
-  if (tau.length) columnChart($('#lkTauM'), monthPts(tau, R, 'tiết được dự', nLes), { height: 170, aria: 'Số tiết được dự giờ theo tháng' });
+  if (tau.length) columnChart($('#lkTauM'), mDrill(monthPts(tau, R, 'tiết được dự', nLes), 'Tiết được dự giờ theo tháng'), { height: 170, aria: 'Số tiết được dự giờ theo tháng' });
   else $('#lkTauM').innerHTML = emptyHTML('Chưa có tiết được dự giờ trong kỳ đang chọn.');
   radarChart($('#lkRadar'), [1, 2, 3, 4, 5].map(dd => ({ label: ROMAN[dd] + '. ' + DOMAINS[dd].split(' ').slice(0, 2).join(' '), tip: `${ROMAN[dd]}. ${DOMAINS[dd]}` })),
     tau.length ? [{ label: `TB ${cmp}`, vals: domAll, color: 'var(--muted)', dashed: true }, { label: 'Cá nhân', vals: domMe, color: 'var(--series)', fill: true }] : []);
@@ -2835,13 +2942,14 @@ function renderCoverage(c) {
   }).sort((a, b) => !!a.gone - !!b.gone || b.p - a.p || a.name.localeCompare(b.name, 'vi'));
   // Người đi dự – như tab “Giáo viên đi dự giờ” (obsKeyOf: người đi dự máy chủ đã xác định – phiếu gửi hộ tính cho người được ghi;
   // họ tên / tổ theo DS – observerIdentMap), nên tên trên dòng là người được đếm.
-  const obs = [...groupBy(c.cur, obsKeyOf)].map(([k, l]) => ({ name: oid.get(k)?.name || l[0].on, group: oid.get(k)?.group || l[0].og, n: l.length, avg: agg(l).avg })).sort((a, b) => b.n - a.n);
+  const obs = [...groupBy(c.cur, obsKeyOf)].map(([k, l]) => ({ name: oid.get(k)?.name || l[0].on, group: oid.get(k)?.group || l[0].og, n: l.length, avg: agg(l).avg, l })).sort((a, b) => b.n - a.n);
   const obsMax = obs.length ? obs[0].n : 1;
   // Lịch thứ × tiết
   const perKeys = [...new Set(c.cur.map(r => r.period))].sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 99) - (parseInt(b.replace(/\D/g, '')) || 99) || a.localeCompare(b, 'vi'));
   const wdays = [1, 2, 3, 4, 5, 6, 0].filter(w => w !== 0 || c.cur.some(r => r.day.getDay() === 0));
   const hmS = new Map(); c.cur.forEach(r => { const kk = r.day.getDay() + '|' + r.period; if (!hmS.has(kk)) hmS.set(kk, new Set()); hmS.get(kk).add(r.lk); });
   const hm = new Map([...hmS].map(([kk, st]) => [kk, st.size])), hmP = new Map(); c.cur.forEach(r => { const kk = r.day.getDay() + '|' + r.period; hmP.set(kk, (hmP.get(kk) || 0) + 1); });
+  const hmL = groupBy(c.cur, r => r.day.getDay() + '|' + r.period), WDL = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'], LX = 'Lịch dự giờ: thứ × tiết';
   const hmMax = Math.max(1, ...hm.values());
 
   v.innerHTML = `<div class="grid">
@@ -2853,14 +2961,14 @@ function renderCoverage(c) {
     <div class="card s7"><div class="card-hd"><div><h2>Giáo viên chưa được dự giờ trong kỳ</h2><p>${S.staffOk ? `${nf0.format(cov.total - cov.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}` : ''}</p></div>${S.staffOk && cov.total - cov.done ? `<div class="act"><button class="btn" id="expMiss">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !cov.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : cov.total === cov.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã được dự giờ trong kỳ.</div>` :
       cov.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4>${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>
-    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (số phiếu; gửi hộ tính cho người được ghi) trong kỳ đang lọc · ${nf0.format(obs.length)} người</p></div></div>
-      ${obs.length ? obs.slice(0, 12).map(o => `<div class="cov-row" data-tip="${esc(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu) · Điểm TB đã chấm ${f2(o.avg)}`)}"><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`).join('') : emptyHTML()}</div>
+    <div class="card s5"><div class="card-hd"><div><h2>Người đi dự giờ nhiều nhất</h2><p>Số lượt dự (số phiếu; gửi hộ tính cho người được ghi) trong kỳ đang lọc · ${nf0.format(obs.length)} người · bấm một người để xem các phiếu</p></div></div>
+      ${obs.length ? obs.slice(0, 12).map(o => { const d = { ctx: 'Người đi dự giờ nhiều nhất', title: `${o.name}${o.group ? ' · ' + o.group : ''}`, recs: o.l }; return `<div class="cov-row" data-tip="${esc(withHint(`<b>${esc(o.name)}</b> · ${esc(o.group)}<br>${o.n} lượt dự (phiếu) · Điểm TB đã chấm ${f2(o.avg)}`, d))}"${drillAttr(d, { label: false })}><div style="min-width:0"><div class="tn" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</div><div class="ts">${esc(o.group)}</div></div><div class="track"><div class="fill" style="width:${o.n / obsMax * 100}%"></div></div><div class="vv"><b>${o.n}</b> lượt</div></div>`; }).join('') : emptyHTML()}</div>
     <div class="card s12"><div class="card-hd"><div><h2>Giáo viên chưa đi dự giờ trong kỳ</h2><p>${og && og.total ? `${nf0.format(og.total - og.done)} GV · ${esc(PERIOD_LABEL[S.f.period].toLowerCase())}${S.f.period === 'custom' && !og.a ? ` (đến ${fmtD(c.R.b)})` : ''} · ${nf0.format(og.done)}/${nf0.format(og.total)} GV đã đi dự ít nhất 1 tiết` : ''}</p>
       <p>Giáo viên đang công tác trong DS Nhân sự (không gồm Ban Giám hiệu) chưa có phiếu dự giờ nào trong kỳ · dự tiết của mọi tổ trong cấp đều tính, phiếu gửi hộ tính cho người được ghi ở ô người dự · không theo bộ lọc môn, khối, người dự, tìm kiếm</p></div>${og && og.total - og.done ? `<div class="act"><button class="btn" id="expNoObs">${ICON.dl}Xuất CSV</button></div>` : ''}</div>
       ${!S.staffOk ? emptyHTML('Chưa đọc được sheet “DS Nhân sự”.') : !og ? emptyHTML('Danh sách sẽ có sau lần đồng bộ dữ liệu tới.') : !og.total ? emptyHTML('Không có giáo viên nào trong DS Nhân sự theo bộ lọc Tổ đang chọn.') : og.total === og.done ? `<div class="allgood">${ICON.check}Tất cả giáo viên đều đã đi dự giờ trong kỳ.</div>` :
       `<div class="miss-cols">${og.groups.filter(g => g.missing.length).map(g => `<div class="miss-g"><h4 title="${esc(`${g.group}: ${g.done}/${g.total} GV đã đi dự ít nhất 1 tiết`)}">${esc(g.group)} <span>${g.missing.length} GV</span></h4><div class="chips">${g.missing.map(s => `<span class="chip" title="${esc(s.role)}">${esc(s.name)}</span>`).join('')}</div></div>`).join('')}</div>`}</div>
-    <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự (nhiều người cùng dự một tiết tính 1 tiết) theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn</p></div></div>
-      ${c.cur.length ? `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${perKeys.map(p => `<th class="c">${esc(p.replace('Tiết ', 'T'))}</th>`).join('')}<th class="c">Tổng</th></tr></thead><tbody>${wdays.map(w => { const tot = perKeys.reduce((s, p) => s + (hm.get(w + '|' + p) || 0), 0); return `<tr><td class="rh">${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]}</td>${perKeys.map(p => { const n = hm.get(w + '|' + p) || 0; if (!n) return '<td class="na">·</td>'; const col = seqColor(n / hmMax); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][w]} · ${esc(p)}</b><br>${tpTxt(n, hmP.get(w + '|' + p) || 0)}`)}">${n}</td>`; }).join('')}<td class="c score">${tot}</td></tr>`; }).join('')}</tbody></table></div>` : emptyHTML()}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Lịch dự giờ: thứ × tiết</h2><p>Số tiết được dự (nhiều người cùng dự một tiết tính 1 tiết) theo thứ trong tuần và tiết học · giúp sắp xếp lịch dự giờ đều hơn · bấm một ô để xem danh sách tiết</p></div></div>
+      ${c.cur.length ? `<div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${perKeys.map(p => `<th class="c">${esc(p.replace('Tiết ', 'T'))}</th>`).join('')}<th class="c">Tổng</th></tr></thead><tbody>${wdays.map(w => { const wl = c.cur.filter(r => r.day.getDay() === w), tot = nLes(wl); return `<tr><td class="rh">${WDL[w]}</td>${perKeys.map(p => { const n = hm.get(w + '|' + p) || 0; if (!n) return '<td class="na">·</td>'; const col = seqColor(n / hmMax); const d = { ctx: LX, title: `${WDL[w]} · ${p}`, recs: hmL.get(w + '|' + p) }; return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(withHint(`<b>${WDL[w]} · ${esc(p)}</b><br>${tpTxt(n, hmP.get(w + '|' + p) || 0)}`, d))}"${drillAttr(d, { cell: true })}>${n}</td>`; }).join('')}<td class="c score"${drillAttr({ ctx: LX, title: `${WDL[w]} · mọi tiết`, recs: wl }, { cell: true })}>${tot}</td></tr>`; }).join('')}</tbody></table></div>` : emptyHTML()}</div>
   </div>`;
   $('#expMiss')?.addEventListener('click', () => downloadCSV(`gv-chua-du-gio_${toISO(c.R.a)}_${toISO(c.R.b)}.csv`, [['Tổ', 'Giáo viên', 'Chức danh'], ...cov.groups.flatMap(g => g.missing.map(s => [g.group, s.name, s.role]))]));
   $('#expNoObs')?.addEventListener('click', () => downloadCSV(`gv-chua-di-du-gio_${!og.a ? (S.f.period === 'all' ? 'toan-bo' : 'den_' + og.b) : og.a + '_' + og.b}.csv`, [['Tổ', 'Giáo viên', 'Chức danh'], ...og.groups.flatMap(g => g.missing.map(s => [g.group, s.name, s.role]))]));
@@ -2896,7 +3004,7 @@ function marker(shape, x, y, r, color, cls = 'mk') {
 }
 const GLYPH = { c: '●', s: '■', d: '◆' };
 // Nhiều đường (một đường / cấp) trên CÙNG một trục: điểm TB theo thời gian. Có chú giải + nhãn cuối đường.
-function multiLine(el, series, xs, { height = 250, aria = '' } = {}) {
+function multiLine(el, series, xs, { height = 250, aria = '', drills = [] } = {}) {
   const all = series.flatMap(s => s.vals.filter(v => v != null));
   if (!all.length) { el.innerHTML = emptyHTML(); return; }
   const W = Math.max(280, el.clientWidth), H = height, m = { l: 38, r: 112, t: 16, b: 26 };
@@ -2904,25 +3012,25 @@ function multiLine(el, series, xs, { height = 250, aria = '' } = {}) {
   const lo = Math.max(1, Math.floor((Math.min(...all) - 0.15) * 4) / 4), hi = 5, step = hi - lo > 1.5 ? 0.5 : 0.25;
   const X = i => (n === 1 ? m.l + iw / 2 : m.l + (i / (n - 1)) * iw), Y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
   const k = Math.max(1, Math.ceil(54 / (iw / Math.max(1, n - 1))));
-  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">`;
-  for (let t = lo; t <= hi + 1e-9; t += step) { const y = Y(t); s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf2.format(t).replace(/0$/, '')}</text>`; }
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="${svgRole(drills.some(d => d?.recs?.length))}" aria-label="${esc(aria)}">`;
+  for (let t = lo; t <= hi + 1e-9; t += step) { const y = Y(t); s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text aria-hidden="true" class="tick" x="${m.l - 8}" y="${y + 4}" text-anchor="end">${nf2.format(t).replace(/0$/, '')}</text>`; }
   const tg = LVMAP.tot.min;
   if (tg > lo) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(tg)}" y2="${Y(tg)}" stroke="var(--lv-tot)" stroke-dasharray="4 4" stroke-width="1"/>`;
   const half = n === 1 ? iw / 2 : iw / (n - 1) / 2;
   xs.forEach((x, i) => {
     const rows = series.filter(se => se.vals[i] != null).map(se => `${GLYPH[se.shape] || '●'} ${esc(se.label)}: <b>${f2(se.vals[i])}</b> · ${nf0.format(se.ns[i])} phiếu`);
-    s += `<g class="pt" data-tip="${esc(`<b>${esc(x.tl)}</b><br>${rows.length ? rows.join('<br>') : 'Không có phiếu'}`)}"><rect x="${X(i) - half}" y="${m.t}" width="${half * 2}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}"/></g>`;
-    if ((i % k === 0 && n - 1 - i >= k) || i === n - 1) s += `<text class="tick" x="${X(i)}" y="${H - 8}" text-anchor="${n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'}">${esc(x.label)}</text>`;
+    s += `<g class="pt" data-tip="${esc(withHint(`<b>${esc(x.tl)}</b><br>${rows.length ? rows.join('<br>') : 'Không có phiếu'}`, drills[i]))}"${drillAttr(drills[i])}><rect x="${X(i) - half}" y="${m.t}" width="${half * 2}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}"/></g>`;
+    if ((i % k === 0 && n - 1 - i >= k) || i === n - 1) s += `<text aria-hidden="true" class="tick" x="${X(i)}" y="${H - 8}" text-anchor="${n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'}">${esc(x.label)}</text>`;
   });
   series.forEach(se => {
     const P = se.vals.map((v, i) => (v == null ? null : [X(i), Y(v)])).filter(Boolean);
     if (P.length > 1) s += `<path d="${P.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('')}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
   });
   series.forEach(se => se.vals.forEach((v, i) => { if (v != null) s += marker(se.shape, X(i), Y(v), 4, se.color).replace('/>', ' pointer-events="none"/>'); }));
-  if (tg > lo) s += `<text class="tick halo" pointer-events="none" x="${m.l + 4}" y="${Y(tg) - 5}" style="fill:var(--lv-tot-ink)">Ngưỡng Tốt ${nf1.format(tg)}</text>`; // nhãn ngưỡng vẽ sau đường & điểm để không bị che
+  if (tg > lo) s += `<text aria-hidden="true" class="tick halo" pointer-events="none" x="${m.l + 4}" y="${Y(tg) - 5}" style="fill:var(--lv-tot-ink)">Ngưỡng Tốt ${nf1.format(tg)}</text>`; // nhãn ngưỡng vẽ sau đường & điểm để không bị che
   const ends = series.map(se => { let i = se.vals.length - 1; while (i >= 0 && se.vals[i] == null) i--; return i < 0 ? null : { se, v: se.vals[i], y: Y(se.vals[i]) }; }).filter(Boolean).sort((a, b) => a.y - b.y);
   for (let j = 1; j < ends.length; j++) if (ends[j].y - ends[j - 1].y < 16) ends[j].y = ends[j - 1].y + 16;
-  ends.forEach(e => { const x = W - m.r + 12; s += marker(e.se.shape, x, e.y, 4, e.se.color) + `<text class="ml-lab" x="${x + 10}" y="${e.y + 4}">${esc(e.se.label)} ${f2(e.v)}</text>`; });
+  ends.forEach(e => { const x = W - m.r + 12; s += marker(e.se.shape, x, e.y, 4, e.se.color) + `<text aria-hidden="true" class="ml-lab" x="${x + 10}" y="${e.y + 4}">${esc(e.se.label)} ${f2(e.v)}</text>`; });
   s += `<line class="axis-l" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ih}" y2="${m.t + ih}"/></svg>`;
   el.innerHTML = s;
 }
@@ -2933,19 +3041,20 @@ function smallMultiples(el, rows, xs, { band = 66 } = {}) {
   const H = m.t + rows.length * (band + lab + gap) - gap + m.b;
   const iw = W - m.l - m.r, n = xs.length, bw0 = iw / n, bw = Math.max(2, Math.min(26, bw0 - 3));
   const k = Math.max(1, Math.ceil(46 / bw0));
-  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Số tiết dự giờ theo thời gian của từng cấp">`;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="${svgRole(rows.some(r => r.pts.some(p => p.v > 0 && p.drill?.recs?.length)))}" aria-label="Số tiết dự giờ theo thời gian của từng cấp">`;
   rows.forEach((row, ri) => {
     const y0 = m.t + ri * (band + lab + gap), top = y0 + lab, base = top + band;
     const max = Math.max(1, ...row.pts.map(p => p.v));
-    s += `${marker(row.shape, m.l + 5, y0 + 8, 4, row.color, 'lg')}<text class="sm-lab" x="${m.l + 15}" y="${y0 + 12}">${esc(row.label)}</text><text class="tick" x="${W - m.r}" y="${y0 + 12}" text-anchor="end">${esc(row.note)}</text>`;
+    s += `${marker(row.shape, m.l + 5, y0 + 8, 4, row.color, 'lg')}<text aria-hidden="true" class="sm-lab" x="${m.l + 15}" y="${y0 + 12}">${esc(row.label)}</text><text aria-hidden="true" class="tick" x="${W - m.r}" y="${y0 + 12}" text-anchor="end">${esc(row.note)}</text>`;
     s += `<line class="grid-l" x1="${m.l}" x2="${W - m.r}" y1="${top}" y2="${top}" stroke-dasharray="2 3"/>`;
     row.pts.forEach((p, i) => {
       const x0 = m.l + i * bw0, x = x0 + (bw0 - bw) / 2, h = (p.v / max) * band;
-      s += `<g class="col" data-tip="${esc(p.tip)}"><rect class="bg" x="${x0}" y="${top}" width="${bw0}" height="${band}"/>${p.v > 0 ? `<path class="bar" d="${barPath(x, base - h, bw, h, 3)}" fill="${row.color}"/>` : ''}</g>`;
+      const d = p.v > 0 ? p.drill : null;
+      s += `<g class="col" data-tip="${esc(withHint(p.tip, d))}"${drillAttr(d)}><rect class="bg" x="${x0}" y="${top}" width="${bw0}" height="${band}"/>${p.v > 0 ? `<path class="bar" d="${barPath(x, base - h, bw, h, 3)}" fill="${row.color}"/>` : ''}</g>`;
     });
     s += `<line class="axis-l" x1="${m.l}" x2="${W - m.r}" y1="${base}" y2="${base}"/>`;
   });
-  xs.forEach((x, i) => { if (i % k === 0) s += `<text class="tick" x="${m.l + i * bw0 + bw0 / 2}" y="${H - 8}" text-anchor="middle">${esc(x.label)}</text>`; });
+  xs.forEach((x, i) => { if (i % k === 0) s += `<text aria-hidden="true" class="tick" x="${m.l + i * bw0 + bw0 / 2}" y="${H - 8}" text-anchor="middle">${esc(x.label)}</text>`; });
   el.innerHTML = s + '</svg>';
 }
 // Các mốc thời gian cho biểu đồ theo kỳ: theo ngày (≤ 45 ngày), theo tuần (≤ 400 ngày) hoặc theo tháng.
@@ -2985,22 +3094,22 @@ function renderSchool(c) {
   const allCard = `<div class="card lvc all"><div class="lvc-hd"><div class="lvc-nm">${dots}Toàn trường</div><span class="ts">${live.length}/${CAPS.length} cấp có dữ liệu</span></div>
     <div><div class="big num">${nf0.format(A.nl)}<small>tiết đã dự</small></div><div class="sub">${subTP(A.n, B && deltaHTML(A.nl, B.nl), esc(PERIOD_LABEL[S.f.period]))}</div></div>
     <div class="mini">${mini('Điểm TB', A.avg != null ? f2(A.avg) : '–')}${mini('Tỷ lệ Tốt', A.n ? pct(A.lv.tot, A.n) : '–')}${mini('GV được dự', covT ? `${nf0.format(covD)}/${nf0.format(covT)}` : '–', covT ? pct(covD, covT) : '')}${mini('Lượt BGH dự', nf0.format(bghN), A.n ? pct(bghN, A.n) : '')}</div>
-    ${A.n ? stackLv(A.lv, A.n, 8) : ''}</div>`;
+    ${A.n ? stackLv(A.lv, A.n, 8, '', lvDrill('Phân loại giờ dạy · Toàn trường', c.cur)) : ''}</div>`;
   const lvCard = l => {
     if (l.state !== 'ready') return `<div class="card lvc off" style="--lb:var(--b-${l.cap})"><div class="lvc-hd"><div class="lvc-nm">${capDot(l.cap)}${esc(l.label)}</div></div>
       <div class="offtx"><b>${l.state === 'disabled' ? 'Chưa kết nối dữ liệu' : 'Chưa có dữ liệu'}</b>${l.state === 'disabled' ? `Chưa khai báo Google Sheet dự giờ của cấp ${esc(l.label)}. Dữ liệu sẽ tự hiển thị khi được kết nối.` : 'Phạm vi dữ liệu của cấp này chưa được đồng bộ lên hệ thống.'}</div></div>`;
     return `<div class="card lvc" style="--lb:var(--b-${l.cap})"><div class="lvc-hd"><div class="lvc-nm">${capDot(l.cap)}${esc(l.label)}</div><button class="golink" type="button" data-goview="L_${l.cap}">Xem chi tiết ›</button></div>
       <div><div class="big num">${nf0.format(l.A.nl)}<small>tiết đã dự</small></div><div class="sub">${subTP(l.A.n, l.B && deltaHTML(l.A.nl, l.B.nl), `${nf0.format(l.nT)} GV được dự giờ`)}</div></div>
       <div class="mini">${mini('Điểm TB', l.A.avg != null ? f2(l.A.avg) : '–')}${mini('Tỷ lệ Tốt', l.A.n ? pct(l.A.lv.tot, l.A.n) : '–')}${mini('GV được dự', l.cov.total ? `${nf0.format(l.cov.done)}/${nf0.format(l.cov.total)}` : nf0.format(l.nT), l.cov.total ? pct(l.cov.done, l.cov.total) : '')}${mini('Lượt BGH dự', nf0.format(l.bgh.length), l.A.n ? pct(l.bgh.length, l.A.n) : '')}</div>
-      ${l.A.n ? stackLv(l.A.lv, l.A.n, 8) : '<div class="ts">Chưa có phiếu trong kỳ đang lọc.</div>'}</div>`;
+      ${l.A.n ? stackLv(l.A.lv, l.A.n, 8, '', lvDrill(`Phân loại giờ dạy · ${l.label}`, l.cur)) : '<div class="ts">Chưa có phiếu trong kỳ đang lọc.</div>'}</div>`;
   };
 
   // Chuỗi thời gian theo cấp
   const TB = timeBuckets(c.R), idx = new Map(TB.xs.map((x, i) => [x.k, i]));
   const ser = live.map(l => {
-    const cnt = TB.xs.map(() => 0), sum = TB.xs.map(() => 0), les = TB.xs.map(() => new Set()); // cnt: phiếu (điểm TB) · les: tiết thực tế
-    l.cur.forEach(r => { const i = idx.get(TB.key(r)); if (i == null) return; cnt[i]++; sum[i] += r.avg; les[i].add(r.lk); });
-    return { l, cnt, nl: les.map(x => x.size), avg: cnt.map((n, i) => (n ? sum[i] / n : null)) };
+    const cnt = TB.xs.map(() => 0), sum = TB.xs.map(() => 0), les = TB.xs.map(() => new Set()), ls = TB.xs.map(() => []); // cnt: phiếu (điểm TB) · les: tiết thực tế · ls: các phiếu
+    l.cur.forEach(r => { const i = idx.get(TB.key(r)); if (i == null) return; cnt[i]++; sum[i] += r.avg; les[i].add(r.lk); ls[i].push(r); });
+    return { l, cnt, ls, nl: les.map(x => x.size), avg: cnt.map((n, i) => (n ? sum[i] / n : null)) };
   });
 
   // Bản đồ nhiệt tiêu chí × cấp
@@ -3010,9 +3119,10 @@ function renderSchool(c) {
   const hv = rowsH.flatMap(r => crit0.map(k => r.m.get(k.code)?.avg).filter(x => x != null));
   const hlo = hv.length ? Math.min(...hv) : 0, hhi = hv.length ? Math.max(...hv) : 5;
   const domCnt = [1, 2, 3, 4, 5].map(d => crit0.filter(k => k.d === d).length);
+  const HXL = 'Điểm TB theo tiêu chí × cấp';
   const heat = rowsH.length ? `<div class="tbl-wrap"><table class="heat wide"><thead><tr><th></th>${[1, 2, 3, 4, 5].map((d, i) => domCnt[i] ? `<th class="dh" colspan="${domCnt[i]}" title="${esc(DOMAINS[d])}">${ROMAN[d]}. ${esc(DOMAINS[d])}</th>` : '').join('')}<th></th></tr>
       <tr><th></th>${crit0.map(k => `<th class="c" title="${esc(k.code + '. ' + k.full)}">${esc(k.code)}</th>`).join('')}<th class="c">TB</th></tr></thead><tbody>
-      ${rowsH.map(r => `<tr><td class="rh"><span class="tt">${capDot(r.l.cap)}${esc(r.l.label)}</span><small>${tpTxt(r.l.A.nl, r.l.A.n)}</small></td>${crit0.map(k => { const x = r.m.get(k.code); if (!x || x.avg == null) return '<td class="na">–</td>'; const col = seqColor(hhi > hlo ? (x.avg - hlo) / (hhi - hlo) : 0.5); return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(`<b>${esc(r.l.label)} · ${k.code}</b> ${esc(k.short)}<br>TB ${f2(x.avg)} · ${nf0.format(x.n)} phiếu · ${pct(x.b.s5, x.n)} đạt 5 điểm`)}">${f2(x.avg)}</td>`; }).join('')}<td class="c score">${f2(r.l.A.avg)}</td></tr>`).join('')}
+      ${rowsH.map(r => `<tr><td class="rh"${drillAttr({ ctx: HXL, title: r.l.label, recs: r.l.cur }, { cell: true })}><span class="tt">${capDot(r.l.cap)}${esc(r.l.label)}</span><small>${tpTxt(r.l.A.nl, r.l.A.n)}</small></td>${crit0.map(k => { const x = r.m.get(k.code); if (!x || x.avg == null) return '<td class="na">–</td>'; const col = seqColor(hhi > hlo ? (x.avg - hlo) / (hhi - hlo) : 0.5); const d = { ctx: HXL, title: `${r.l.label} · ${k.code}. ${k.short}`, recs: r.l.cur.filter(q => q.scores[x.j] != null), metric: critMetric(x), sort: 'metric' }; return `<td style="background:${col.bg};color:${col.fg}" data-tip="${esc(withHint(`<b>${esc(r.l.label)} · ${k.code}</b> ${esc(k.short)}<br>TB ${f2(x.avg)} · ${nf0.format(x.n)} phiếu · ${pct(x.b.s5, x.n)} đạt 5 điểm`, d))}"${drillAttr(d, { cell: true })}>${f2(x.avg)}</td>`; }).join('')}<td class="c score"${drillAttr({ ctx: HXL, title: `${r.l.label} · điểm TB`, recs: r.l.cur, sort: 'avg' }, { cell: true })}>${f2(r.l.A.avg)}</td></tr>`).join('')}
       ${rowsH.length > 1 ? `<tr class="sep"><td colspan="${crit0.length + 2}"></td></tr><tr><td class="rh">Chênh lệch<small>cao – thấp</small></td>${crit0.map(k => { const vs = rowsH.map(r => ({ l: r.l, v: r.m.get(k.code)?.avg })).filter(x => x.v != null); if (vs.length < 2) return '<td class="gap">–</td>'; vs.sort((a, b) => b.v - a.v); const g = vs[0].v - vs[vs.length - 1].v; return `<td class="gap${g >= 0.3 ? ' hi' : ''}" data-tip="${esc(`<b>${k.code}</b> ${esc(k.short)}<br>Cao nhất: ${esc(vs[0].l.label)} ${f2(vs[0].v)}<br>Thấp nhất: ${esc(vs[vs.length - 1].l.label)} ${f2(vs[vs.length - 1].v)}`)}">${nf2.format(g)}</td>`; }).join('')}<td></td></tr>` : ''}
       </tbody></table></div><div class="scale"><span>${f2(hlo)}</span><span class="g" style="background:linear-gradient(90deg,${seqColor(0).bg},${seqColor(.5).bg},${seqColor(1).bg})"></span><span>${f2(hhi)}</span><span style="margin-left:8px">Chênh lệch tô <b style="color:var(--down)">đỏ</b> khi các cấp lệch nhau ≥ 0,30 điểm</span></div>` : emptyHTML();
 
@@ -3060,10 +3170,10 @@ function renderSchool(c) {
   const unit = TB.unit;
   v.innerHTML = `<div class="lvcards">${allCard}${L.map(lvCard).join('')}</div>
   <div class="grid" style="margin-top:16px">
-    <div class="card s7"><div class="card-hd"><div><h2>Số tiết dự giờ theo ${unit} – từng cấp</h2><p>Mỗi cấp một thang đo riêng (ghi ở góc phải) · di chuột lên cột để xem chi tiết</p></div></div><div class="chart" id="chSm"></div></div>
-    <div class="card s5"><div class="card-hd"><div><h2>Điểm trung bình theo ${unit}</h2><p>So sánh các cấp trên cùng thang 5 điểm · nét đứt là ngưỡng Tốt</p></div></div>
+    <div class="card s7"><div class="card-hd"><div><h2>Số tiết dự giờ theo ${unit} – từng cấp</h2><p>Mỗi cấp một thang đo riêng (ghi ở góc phải) · di chuột lên cột để xem số liệu, bấm vào cột để xem danh sách tiết</p></div></div><div class="chart" id="chSm"></div></div>
+    <div class="card s5"><div class="card-hd"><div><h2>Điểm trung bình theo ${unit}</h2><p>So sánh các cấp trên cùng thang 5 điểm · nét đứt là ngưỡng Tốt · bấm để xem danh sách phiếu</p></div></div>
       <div class="legend" style="margin-bottom:6px">${live.map(l => `<span class="lg-${SHAPES[l.cap]}" style="--c:var(--c-${l.cap})">${esc(l.label)}</span>`).join('')}</div><div class="chart" id="chMl"></div></div>
-    <div class="card s12"><div class="card-hd"><div><h2>Điểm TB theo tiêu chí × cấp</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng) · hàng cuối là mức chênh lệch giữa các cấp · di chuột để xem nội dung tiêu chí</p></div></div>${heat}</div>
+    <div class="card s12"><div class="card-hd"><div><h2>Điểm TB theo tiêu chí × cấp</h2><p>Màu đậm hơn = điểm cao hơn (so trong bảng) · hàng cuối là mức chênh lệch giữa các cấp · di chuột để xem nội dung tiêu chí, bấm một ô để xem danh sách phiếu</p></div></div>${heat}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Độ phủ dự giờ theo cấp</h2><p>GV đã được dự ít nhất 1 tiết / tổng GV đang công tác (sheet DS Nhân sự của từng cấp)${offT.length || movedT.length ? ` · <b>không tính ${[offT.length ? `nhân sự đã nghỉ</b> (${offTxt(offT)})` : '', movedT.length ? `nhân sự đã chuyển cấp</b> (${offTxt(movedT)})` : ''].filter(Boolean).join(' <b>và ')}` : ''}</p></div></div>${covRows}${missTxt ? `<p class="bench-note">GV chưa được dự giờ trong kỳ – ${missTxt}</p>` : ''}</div>
     <div class="card s6"><div class="card-hd"><div><h2>Ban Giám hiệu dự giờ theo cấp</h2><p>Lượt dự trong kỳ đang lọc · tuần này · hôm nay · bấm một dòng để xem chi tiết${offB.length || movedB.length ? ` · danh sách BGH không gồm thành viên ${[offB.length ? `đã nghỉ (${offTxt(offB)})` : '', movedB.length ? `đã chuyển cấp (${offTxt(movedB)})` : ''].filter(Boolean).join(' và ')}` : ''}</p></div></div>
       ${bghRows ? `<div class="tbl-wrap"><table><thead><tr><th>Cấp</th><th class="r">Trong kỳ</th><th class="r">Tuần này</th><th class="r">Hôm nay</th><th class="r" title="Thành viên BGH đang công tác đã dự ít nhất 1 tiết trong kỳ / số thành viên BGH đang công tác (không tính người đã nghỉ / chuyển cấp)">Thành viên đã dự</th><th class="r" title="Tỷ lệ phiếu do BGH thực hiện">Tỷ trọng</th><th class="r">Điểm TB đã chấm</th></tr></thead><tbody>${bghRows}</tbody></table></div>` : emptyHTML('Chưa có dữ liệu BGH dự giờ.')}</div>
@@ -3072,8 +3182,10 @@ function renderSchool(c) {
   </div>`;
 
   smallMultiples($('#chSm'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], note: `${nf0.format(se.l.A.nl)} tiết · cao nhất ${nf0.format(Math.max(0, ...se.nl))}/${unit}`,
-    pts: se.nl.map((n, i) => ({ v: n, tip: `<b>${esc(se.l.label)} · ${esc(TB.xs[i].tl)}</b><br>${tpTxt(n, se.cnt[i])}${se.avg[i] != null ? ' · TB ' + f2(se.avg[i]) : ''}` })) })), TB.xs);
-  multiLine($('#chMl'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], vals: se.avg, ns: se.cnt })), TB.xs, { aria: 'Điểm trung bình theo thời gian của từng cấp' });
+    pts: se.nl.map((n, i) => ({ v: n, tip: `<b>${esc(se.l.label)} · ${esc(TB.xs[i].tl)}</b><br>${tpTxt(n, se.cnt[i])}${se.avg[i] != null ? ' · TB ' + f2(se.avg[i]) : ''}`, drill: { ctx: `Số tiết dự giờ theo ${unit}`, title: `${se.l.label} · ${TB.xs[i].tl}`, recs: se.ls[i] } })) })), TB.xs);
+  multiLine($('#chMl'), ser.map(se => ({ label: se.l.label, color: `var(--c-${se.l.cap})`, shape: SHAPES[se.l.cap], vals: se.avg, ns: se.cnt })), TB.xs,
+    { aria: 'Điểm trung bình theo thời gian của từng cấp', drills: TB.xs.map((x, i) => ({ ctx: `Điểm trung bình theo ${unit}`, title: x.tl, recs: ser.flatMap(se => se.ls[i]),
+      say: ser.filter(se => se.avg[i] != null).map(se => `TB ${se.l.label} ${f2(se.avg[i])}`).join(', ') })) });
 }
 
 /* ---------- Của tôi: hồ sơ dự giờ cá nhân ---------- */
@@ -3148,7 +3260,7 @@ function renderMe(c) {
     ${kpi(ICON.eye, 'Phiếu tôi đã dự', nf0.format(o.length), `Tuần này: <b>${nf0.format(oWeek)}</b> · tổng ${nf0.format(oAll)}`)}
   </div>
   <div class="grid" style="margin-top:16px">
-    <div class="card s7"><div class="card-hd"><div><h2>Điểm các tiết được dự</h2><p>Theo thứ tự thời gian · mỗi điểm là một phiếu · nét đứt xám là TB ${esc(tName)} (ẩn danh)</p></div></div><div class="chart" id="chMe"></div></div>
+    <div class="card s7"><div class="card-hd"><div><h2>Điểm các tiết được dự</h2><p>Theo thứ tự thời gian · mỗi điểm là một phiếu (bấm để xem phiếu) · nét đứt xám là TB ${esc(tName)} (ẩn danh)</p></div></div><div class="chart" id="chMe"></div></div>
     <div class="card s5"><div class="card-hd"><div><h2>So sánh theo lĩnh vực</h2><p>${noTaught ? 'Chưa có tiết được dự giờ – chỉ hiện mức đối sánh' : `${tC.length ? 'Trong kỳ đang lọc' : 'Toàn bộ tiết được dự (kỳ đang lọc chưa có tiết)'}${multiT ? ` · các tiết ở cấp ${esc(capLabel(bcap))}` : ''}`}</p></div></div>
       <div class="legend" style="margin-bottom:8px"><span style="--c:var(--series)" class="lg-c">Của tôi</span>${bT ? `<span class="lg-ring">TB ${esc(tName)}</span>` : ''}${bL ? `<span class="lg-sq">TB ${esc(lName)}</span>` : ''}</div>
       <div class="dots">${domRows}<div class="dot-axis"><span></span><div class="ax">${ticks.map(x => `<span style="left:${xp(x)}%">${nf1.format(x)}</span>`).join('')}</div><span></span></div></div>
@@ -3161,7 +3273,7 @@ function renderMe(c) {
       ${obsRows ? `<div class="tbl-wrap"><table><thead><tr><th>Ngày dạy</th><th>Giáo viên được dự</th><th>Môn · Lớp · Tiết</th><th>Bài dạy</th>${CFG.SHOW_TOTAL ? '<th class="r">Tổng</th>' : ''}<th class="r">Xếp loại</th></tr></thead><tbody>${obsRows}</tbody></table></div>` : emptyHTML('Chưa có phiếu dự giờ nào ghi thầy/cô là người dự trong kỳ này. Phiếu thầy/cô gửi hộ đồng nghiệp được tính cho người được ghi ở ô người dự.')}</div>
   </div>`;
 
-  lineChart($('#chMe'), t.map(r => ({ label: fmtDM(r.day), v: r.avg, tip: `<b>${esc(fmtD(r.day))} · ${esc(r.subject)} · Lớp ${esc(r.cls)}</b><br>${esc(r.lesson)}<br>TB ${f2(r.avg)} · ${LVMAP[r.level].name}<br><span class="tm">Người dự: ${esc(obsLabel(r))}</span>` })),
+  lineChart($('#chMe'), t.map(r => ({ label: fmtDM(r.day), v: r.avg, rec: r.id, tip: `<b>${esc(fmtD(r.day))} · ${esc(r.subject)} · Lớp ${esc(r.cls)}</b><br>${esc(r.lesson)}<br>TB ${f2(r.avg)} · ${LVMAP[r.level].name}<br><span class="tm">Người dự: ${esc(obsLabel(r))}</span>` })),
     { aria: 'Điểm các tiết được dự giờ', refs: bT?.avg != null ? [{ v: bT.avg, label: `TB ${tName}`, fmt: v => fB(bT, v) }] : [] });
   v.querySelectorAll('[data-mecap]').forEach(b => b.addEventListener('click', () => { S.meCap = b.dataset.mecap; renderAll(); }));
   const csvRows = list => list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), capLabel(r.cap), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, obsLabel(r), r.og, ...r.scores, ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons]);
@@ -3172,18 +3284,106 @@ function renderMe(c) {
 }
 
 /* ======================= Panel chi tiết ======================= */
-let panelStack = [];
+// Mở panel mới từ panel đang mở (vd. một phiếu trong danh sách chi tiết): nhớ vị trí cuộn để “Quay lại” về đúng chỗ. Đóng panel:
+// trả tiêu điểm về phần tử đã mở nó (cột biểu đồ, dòng bảng…) cho người dùng bàn phím.
+let panelStack = [], panelOpener = null;
+const PDRILL = new Map(), DRILL_PAGE = 100; let pdSeq = 0; // danh sách chi tiết của panel đang mở (xem openDrill)
+// Panel đóng: inert – nội dung cũ (danh sách hàng trăm phiếu) không còn nhận Tab / bấm. Panel mở: phần trang phía sau inert (hộp thoại
+// aria-modal – Tab không lọt ra trang bị lớp phủ che).
+const PANEL_BG = ['.hdr', '.bar', '#main'];
+function setPanelInert(open) {
+  $('#panel').inert = !open;
+  PANEL_BG.forEach(q => { const el = $(q); if (el) el.inert = open; });
+}
+const panelFocusables = () => [...$('#pBody').querySelectorAll('button, [tabindex]')];
 function openPanel(head, body, push = true) {
-  if (push) panelStack.push({ head, body });
+  hideTip();
+  if (push) {
+    if (panelStack.length) {
+      const top = panelStack[panelStack.length - 1];
+      top.sc = $('#pBody').scrollTop; top.fi = panelFocusables().indexOf(document.activeElement);
+    } else panelOpener = document.activeElement;
+    panelStack.push({ head, body });
+  }
   $('#pHead').innerHTML = head; $('#pBody').innerHTML = (panelStack.length > 1 ? `<button class="back" id="pBack">${ICON.back}Quay lại</button>` : '') + body; $('#pBody').scrollTop = 0;
-  $('#scrim').hidden = false; $('#panel').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false');
-  $('#pBack')?.addEventListener('click', () => { panelStack.pop(); const p = panelStack[panelStack.length - 1]; openPanel(p.head, p.body, false); });
+  $('#scrim').hidden = false; $('#panel').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false'); setPanelInert(true);
+  $('#pBack')?.addEventListener('click', () => {
+    if (panelStack.length < 2) return;
+    panelStack.pop(); const p = panelStack[panelStack.length - 1];
+    openPanel(p.head, p.body, false); $('#pBody').scrollTop = p.sc || 0;
+    if (p.fi >= 0) panelFocusables()[p.fi]?.focus({ preventScroll: true }); // nội dung vẽ lại từ cùng HTML → cùng thứ tự
+  });
   $('#pClose').focus({ preventScroll: true });
 }
-function closePanel() { panelStack = []; $('#panel').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; }
+function closePanel() {
+  const wasOpen = $('#panel').classList.contains('open'), o = panelOpener;
+  panelStack = []; panelOpener = null; PDRILL.clear();
+  $('#panel').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; setPanelInert(false);
+  if (wasOpen && o && o !== document.body && o.isConnected) o.focus?.({ preventScroll: true });
+}
 $('#pClose').addEventListener('click', closePanel);
 $('#scrim').addEventListener('click', closePanel);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#panel').classList.contains('open')) closePanel(); });
+
+/* ---------- Danh sách chi tiết (bấm biểu đồ) ----------
+   Mỗi tiết một mục (các phiếu cùng GV dạy, ngày, lớp, tiết), bên trong là từng phiếu (người dự, điểm, xếp loại) – bấm để xem phiếu.
+   Số tiết, số phiếu, điểm TB ở đầu panel tính trên đúng các phiếu tạo nên phần tử đã bấm. */
+const perNum = r => parseInt(String(r.period || '').replace(/\D/g, '')) || 99;
+const cmpNull = (x, y) => (x == null ? (y == null ? 0 : 1) : y == null ? -1 : x - y); // giá trị trống xếp cuối
+const avgOf = vs => { const v = vs.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+function drillGroups(d) {
+  const by = d.sort === 'metric' && d.metric ? 'metric' : d.sort === 'avg' ? 'avg' : 'date';
+  const val = r => (by === 'metric' ? d.metric.get(r) : by === 'avg' ? r.avg : null);
+  const gs = [...groupBy(d.recs, 'lk').values()].map(l => {
+    l = l.slice().sort((a, b) => (by === 'date' ? 0 : cmpNull(val(a), val(b))) || a.ts - b.ts);
+    return { l, r: l[0], v: by === 'date' ? null : val(l[0]) };
+  });
+  return gs.sort((a, b) => (by === 'date' ? 0 : cmpNull(a.v, b.v)) || b.r.day - a.r.day || perNum(a.r) - perNum(b.r) || String(a.r.tn).localeCompare(String(b.r.tn), 'vi') || a.r.ts - b.r.ts);
+}
+function openDrill(id) {
+  const d = DRILL.get(id); if (!d) return;
+  hideTip();
+  const pid = 'p' + ++pdSeq;
+  PDRILL.set(pid, { ...d, scope: d.scope ?? drillScope(), limit: DRILL_PAGE });
+  openPanel(...drillPanel(pid));
+}
+function drillPanel(pid) {
+  const d = PDRILL.get(pid), list = d.recs, A = agg(list), met = d.metric;
+  const gs = drillGroups(d), shown = gs.slice(0, d.limit);
+  const multi = S.vkind === 'school' || new Set(list.map(r => r.cap)).size > 1;
+  const fact = (l, v) => `<div class="fact"><div class="l">${l}</div><div class="v num">${v}</div></div>`;
+  const by = d.sort === 'metric' && met ? `điểm ${met.label} từ thấp đến cao` : d.sort === 'avg' ? 'điểm TB từ thấp đến cao' : 'ngày dạy mới nhất trước';
+  const item = g => `<div class="dl-les"><div class="top"><div style="min-width:0"><div class="ls">${multi ? `<span class="gtag">${esc(capLabel(g.r.cap))}</span> ` : ''}${esc(g.r.tn)} <span class="ts">· ${esc(g.r.tg)}</span></div>
+      <div class="mt">${WD[g.r.day.getDay()]}, ${fmtD(g.r.day)} · ${esc(g.r.subject)} · Lớp ${esc(g.r.cls)} · ${esc(g.r.period)}</div><div class="bai">${esc(g.r.lesson || 'Không ghi tên bài')}</div></div>${g.l.length > 1 ? `<span class="ts" style="white-space:nowrap">${g.l.length} phiếu</span>` : ''}</div>
+    <div class="dl-obs">${g.l.map(r => `<div class="dl-o" data-rec="${esc(r.id)}" role="button" tabindex="0"><div class="who">Người dự: <b>${esc(obsLabel(r))}</b>${r.isBGH ? ' (BGH)' : ''}${S.newIds.has(r.id) ? '<span class="newb">MỚI</span>' : ''}</div><div class="rt">${met ? `<span class="met">${esc(met.label)}: <b>${esc(met.fmt(met.get(r)))}</b></span>` : ''}${lvChip(r.level, r.avg)}</div></div>`).join('')}</div></div>`;
+  const head = `<div class="k">Danh sách chi tiết · ${esc(d.ctx)}</div><h3 id="pTitle">${esc(d.title)}</h3><p>${esc(d.scope)}</p>`;
+  const body = `<div class="p-sec"><div class="facts f4">${fact('Tiết được dự', nf0.format(A.nl))}${fact('Phiếu', nf0.format(A.n))}${fact('Điểm TB', f2(A.avg))}${d.share ? fact(`Tỷ lệ ${esc(d.share.name)}`, pct(d.share.n, d.share.of)) : met ? fact(`TB ${esc(met.label)}`, f2(avgOf(list.map(met.get)))) : fact('Tỷ lệ Tốt', pct(A.lv.tot, A.n))}</div>
+      <div style="margin-top:12px">${stackLv(A.lv, A.n, 8)}</div><div class="ts" style="margin-top:6px">${LEVELS.map(l => `${l.name} ${nf0.format(A.lv[l.key])}`).join(' · ')}</div>${d.note ? `<p class="dl-note">${esc(d.note)}</p>` : ''}</div>
+    <div class="p-sec"><div class="dl-hd"><div><h4>Các tiết (${tpTxt(A.nl, A.n)})</h4><span class="ts">Sắp xếp: ${esc(by)} · bấm một phiếu để xem đầy đủ</span></div><button class="btn" type="button" data-drillcsv="${pid}">${ICON.dl}Xuất CSV</button></div>
+      <div class="tl">${shown.map(item).join('')}</div>
+      ${gs.length > shown.length ? `<div class="dl-more"><span>Hiển thị ${nf0.format(shown.length)}/${nf0.format(gs.length)} tiết</span><button class="btn" type="button" data-drillmore="${pid}">Xem thêm ${nf0.format(Math.min(DRILL_PAGE, gs.length - shown.length))} tiết</button></div>` : ''}</div>`;
+  return [head, body];
+}
+function drillMore(pid) {
+  const d = PDRILL.get(pid), top = panelStack[panelStack.length - 1]; if (!d || !top) return;
+  const from = d.limit, sc = $('#pBody').scrollTop;
+  d.limit += DRILL_PAGE;
+  [top.head, top.body] = drillPanel(pid);
+  openPanel(top.head, top.body, false); $('#pBody').scrollTop = sc;
+  $('#pBody').querySelectorAll('.dl-les')[from]?.querySelector('.dl-o')?.focus({ preventScroll: true });
+}
+function drillCSV(pid) {
+  const d = PDRILL.get(pid); if (!d) return;
+  const list = drillGroups(d).flatMap(g => g.l);
+  const critOf = r => (r.crit && r.crit.length ? r.crit : S.crit);
+  // Điểm từng tiêu chí: chỉ khi mọi phiếu cùng bộ tiêu chí (danh sách nhiều cấp có thể khác bộ tiêu chí).
+  const crit = list.length && new Set(list.map(r => critOf(r).map(k => k.code).join('|'))).size === 1 ? critOf(list[0]) : [];
+  const multi = new Set(list.map(r => r.cap)).size > 1;
+  const metCol = d.metric && !crit.some(k => k.code === d.metric.label);
+  downloadCSV(`chi-tiet_${slug(`${d.ctx} ${d.title}`).slice(0, 80)}.csv`, [
+    ['Gửi lúc', 'Ngày dạy', ...(multi ? ['Cấp'] : []), 'GV dạy', 'Tổ GV dạy', 'Môn', 'Lớp', 'Tiết', 'Bài dạy', 'Người dự', 'Tổ người dự', ...(metCol ? [d.metric.label] : []), ...crit.map(k => k.code), ...(CFG.SHOW_TOTAL ? ['Tổng điểm'] : []), 'Điểm TB', 'Xếp loại', 'Ưu điểm', 'Cần khắc phục'],
+    ...list.map(r => [`${fmtD(r.ts)} ${fmtT(r.ts)}`, fmtD(r.day), ...(multi ? [capLabel(r.cap)] : []), r.tn, r.tg, r.subject, r.cls, r.period, r.lesson, obsLabel(r), r.og, ...(metCol ? [csvNum2(d.metric.get(r))] : []), ...(crit.length ? r.scores : []), ...(CFG.SHOW_TOTAL ? [r.total] : []), r.avg.toFixed(2), LVMAP[r.level].name, r.pros, r.cons])]);
+}
 
 function openRecord(id) {
   const r = S.byId.get(id); if (!r) return;
@@ -3250,6 +3450,9 @@ function openTeacher(key) {
 /* ======================= Tương tác chung ======================= */
 document.addEventListener('click', e => {
   const t = e.target;
+  const dr = t.closest('[data-drill]'); if (dr) { openDrill(dr.dataset.drill); return; }
+  const dm = t.closest('[data-drillmore]'); if (dm) { drillMore(dm.dataset.drillmore); return; }
+  const dc = t.closest('[data-drillcsv]'); if (dc) { drillCSV(dc.dataset.drillcsv); return; }
   const gv = t.closest('[data-goview]'); if (gv) { setViewId(gv.dataset.goview, { tab: gv.dataset.gotab, group: gv.dataset.grp }); return; }
   const rec = t.closest('[data-rec]'); if (rec) { openRecord(rec.dataset.rec); return; }
   const tch = t.closest('[data-teacher]'); if (tch) { openTeacher(tch.dataset.teacher); return; }
@@ -3272,7 +3475,13 @@ document.addEventListener('click', e => {
   const lm = t.closest('#logMode button'); if (lm) { watchOnly = lm.dataset.w === '1'; S.logPage = 0; renderAll(); return; }
   const pgb = t.closest('[data-pg]'); if (pgb && !pgb.disabled) { S.logPage += +pgb.dataset.pg; renderAll(); $('#v-log').scrollIntoView({ block: 'start' }); return; }
 });
-document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-rec][tabindex]')) { e.preventDefault(); openRecord(e.target.dataset.rec); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target;
+  if (t.matches?.('[data-drill]')) { e.preventDefault(); openDrill(t.dataset.drill); }
+  else if (t.matches?.('[data-rec][tabindex]')) { e.preventDefault(); openRecord(t.dataset.rec); }
+  else if (t.matches?.('.kpi[data-go][tabindex]')) { e.preventDefault(); watchOnly = false; switchTab(t.dataset.go); }
+});
 
 /* Tooltip */
 const tip = $('#tip'); let tipFor = null;

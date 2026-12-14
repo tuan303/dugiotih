@@ -181,6 +181,19 @@ THCS & THPT Ngôi Sao Hoàng Mai.
   - Phiếu của góc nhìn tổ chỉ có các tiết **của tổ**, nên máy chủ gửi kèm **ngày đi dự** của từng người (`obsDays` – chỉ
     có ngày, xem [Dữ liệu Firestore v2](#dữ-liệu-firestore-v2)) để tổ trưởng cũng thấy đúng danh sách. Dữ liệu đồng bộ
     trước bản cập nhật chưa có `obsDays` → thẻ ghi “Danh sách sẽ có sau lần đồng bộ dữ liệu tới”.
+- **Bấm vào biểu đồ → danh sách chi tiết.** Bấm (hoặc Tab tới rồi nhấn Enter) một cột, một điểm, một ô bản đồ nhiệt,
+  một đoạn màu xếp loại, một dòng tiêu chí / môn / người dự hay một thẻ số liệu → panel bên phải liệt kê **đúng các phiếu
+  tạo nên con số đó** (cùng kỳ và bộ lọc đang chọn). Có ở Tổng quan, Tiêu chí, Dự giờ & độ phủ, hồ sơ trong Tra cứu và
+  góc nhìn Toàn trường. Ở “Của tôi”, mỗi điểm trên biểu đồ điểm là một phiếu: bấm để xem phiếu đó.
+  - Đầu panel: số tiết, số phiếu, điểm TB (hoặc TB tiêu chí / lĩnh vực đã bấm) và tỷ lệ xếp loại – **khớp với số trên
+    biểu đồ** (di chuột lên phần tử: tooltip có dòng “Bấm để xem danh sách”).
+  - Mỗi **tiết** một mục (GV dạy, tổ, ngày, môn, lớp, tiết, tên bài), bên trong là **từng phiếu** (người dự theo quy tắc
+    “Người đi dự của phiếu”, điểm, xếp loại) – bấm một phiếu để xem đầy đủ, “Quay lại” về đúng chỗ đang xem.
+  - Sắp xếp: ngày dạy mới nhất trước; danh sách theo tiêu chí / lĩnh vực / điểm TB xếp **điểm thấp trước** (để thấy ngay
+    các giờ cần hỗ trợ). Hiển thị 100 tiết một lần, “Xem thêm” để hiện tiếp; **Xuất CSV** đúng danh sách đó (cột như
+    Nhật ký, thêm cột Cấp ở góc nhìn Toàn trường).
+  - Danh sách chỉ gồm phiếu người đăng nhập vốn đã được xem trong góc nhìn hiện tại – không mở thêm dữ liệu nào.
+  - Thẻ “GV đã được dự giờ” mở thẻ **Dự giờ & độ phủ** (danh sách giáo viên chưa được dự giờ ở đó).
 - **Đọc Sheet theo tên trang (tab)** thay cho `gid`, và **nhận diện cột theo tiêu đề** (Sheet THCS có các cột
   “Họ và tên giáo viên tổ KHXH dự giờ” / “… dạy thuộc tổ KHXH” nằm sau cột nhận xét – v1 đọc theo vị trí nên không
   dùng được cho THCS).
